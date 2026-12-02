@@ -62,8 +62,13 @@ if (!gradle.includes('signingConfigs {')) {
 }
 
 if (!gradle.includes('signingConfig signingConfigs.release')) {
+  const buildTypesReleaseRe = /(buildTypes\s*\{\s*[\r\n]+\s*release\s*\{)/;
+  if (!buildTypesReleaseRe.test(gradle)) {
+    console.error('Could not locate buildTypes { release { ... } } in android/app/build.gradle');
+    process.exit(1);
+  }
   gradle = gradle.replace(
-    /(release\s*\{)/,
+    buildTypesReleaseRe,
     `$1\n            signingConfig signingConfigs.release`
   );
 }
