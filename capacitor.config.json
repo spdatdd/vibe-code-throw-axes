@@ -1,6 +1,6 @@
 {
-  "appId": "com.thichcamriu.game",
-  "appName": "Thích Cầm Rìu",
+  "appId": "com.axethrowing.game",
+  "appName": "Axe Throwing",
   "webDir": "www",
   "bundledWebRuntime": false,
   "server": {

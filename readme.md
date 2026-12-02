@@ -1,11 +1,11 @@
-# Thích Cầm Rìu (Ném Rìu 3D)
+# Axe Throwing
 
 Trò chơi ném rìu 3D offline sử dụng **Three.js (r128)**, mô hình `.glb` (nén Meshopt), **Web Audio API** và **Capacitor** để đóng gói APK Android, tổ chức theo kiến trúc **ES Modules**.
 
 ## Tính năng chính
 
 - **Cơ chế ném vật lý**: Tính toán trọng lực, lực cản không khí, độ xoay của rìu và kiểm tra góc lưỡi khi chạm bia (chỉ cắm khi lưỡi rìu hướng vào bia).
-- **3 loại rìu**: `🪓 Rìu Viking`, `⚔️ Rìu 2 Lưỡi`, `🪓 Tomahawk` với quỹ đạo và điểm cắm riêng.
+- **3 loại rìu**: `🪓 Viking Axe`, `⚔️ Double Axe`, `🪶 Tomahawk` với quỹ đạo và điểm cắm riêng.
 - **Hệ thống màn chơi & điểm**: Bia thay đổi theo màn (bia tròn / gốc cây), xoay và di chuyển ngang/dọc ở các màn cao; tính điểm theo vòng, Bullseye và chuỗi combo.
 - **Chu kỳ Ngày / Đêm & Thời tiết**: Chuyển đổi giữa Tự động, Ngày và Đêm (sao trời, lửa trại) cùng hiệu ứng thời tiết (nắng, mưa, tuyết).
 - **Camera theo rìu & Tự ném**: Theo dõi đường bay rìu ở chế độ slow-motion hoặc bật chế độ tự ném.
@@ -30,7 +30,7 @@ http://localhost:8765/index.html
 
 ## Build APK (Android / Capacitor)
 
-- **Cách nhanh trên Google Colab**: Mở [Build_APK_ThichCamRiu.ipynb](Build_APK_ThichCamRiu.ipynb) và chạy lần lượt các cell để tự động cài Java, Node.js, Android SDK, sinh launcher icon từ `assets/icon-arcade-3d.png` và build `ThichCamRiu-debug.apk`.
+- **Cách nhanh trên Google Colab**: Mở [Build_APK_AxeThrowing.ipynb](Build_APK_AxeThrowing.ipynb) và chạy lần lượt các cell để tự động cài Java, Node.js, Android SDK, sinh launcher icon từ `assets/icon-arcade-3d.png` và build `AxeThrowing-debug.apk`.
 - **Build cục bộ** (khi đã có Android SDK):
 
 ```bash
@@ -64,7 +64,7 @@ cd android && ./gradlew assembleDebug
 ├── manifest.webmanifest          # Cấu hình PWA / icon 512x512
 ├── package.json                  # Scripts build & dependencies Capacitor
 ├── capacitor.config.json           # Cấu hình appId, appName và webDir (www)
-├── Build_APK_ThichCamRiu.ipynb   # Notebook Google Colab tự động build APK
+├── Build_APK_AxeThrowing.ipynb   # Notebook Google Colab tự động build APK
 ├── server.js                     # HTTP server tĩnh (cổng 8765) & API POST /save-video
 ├── ghi_chu_du_an.md              # Ghi chú lịch sử chỉnh sửa dự án
 ├── scripts/
@@ -76,7 +76,7 @@ cd android && ./gradlew assembleDebug
     ├── main.js                   # Khởi chạy, nạp GLB, vòng lặp chính & vòng đời app
     ├── constants.js              # Hằng số vật lý, điểm số, cấu hình loại rìu
     ├── state.js                  # Trạng thái dùng chung giữa các module
-    ├── i18n.js                   # Đa ngôn ngữ (Tiếng Việt / English)
+    ├── i18n.js                   # Chuỗi văn bản giao diện (English)
     ├── audio.js                  # Âm thanh tổng hợp bằng Web Audio API
     ├── scene.js                  # Thiết lập Three.js scene, camera, ánh sáng, bầu trời
     ├── shaders.js                # Shader toon, lửa trại, gió cây/cỏ

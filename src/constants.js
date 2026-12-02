@@ -2,6 +2,7 @@
 export const GRAV = 13.5;
 export const DRAG = 0.05;
 export const MAX_PULL = 150;
+export const POWER_SPEED = 0.55;
 export const AXES = 6;
 export const STICK_COS = -0.15;
 export const HL = 0.53;
@@ -60,23 +61,23 @@ const WEATHER_AUTO_SVG = svgWrap(
 );
 
 export const AXE_TYPES = [
-  { key: 'axe', icon: '🪓', iconHtml: VIKING_AXE_SVG, label: '🪓 Rìu Viking', gripScale: 0.48, tipZ: 0.50, tipY: 0.04, colliderColor: 0x00e5ff, mass: 1.0 },
-  { key: 'axe_double', icon: '⚔️', iconHtml: DOUBLE_AXE_SVG, label: '⚔️ Rìu 2 Lưỡi', gripScale: 0.46, tipZ: 0.34, tipY: -0.35, colliderColor: 0xff3d7f, mass: 1.35 },
+  { key: 'axe', icon: '🪓', iconHtml: VIKING_AXE_SVG, label: '🪓 Viking Axe', gripScale: 0.48, tipZ: 0.50, tipY: 0.04, colliderColor: 0x00e5ff, mass: 1.0 },
+  { key: 'axe_double', icon: '⚔️', iconHtml: DOUBLE_AXE_SVG, label: '⚔️ Double Axe', gripScale: 0.46, tipZ: 0.34, tipY: -0.35, colliderColor: 0xff3d7f, mass: 1.35 },
   { key: 'axe_tomahawk', icon: '🪶', iconHtml: TOMAHAWK_SVG, label: '🪶 Tomahawk', gripScale: 0.50, tipZ: 0.44, tipY: -0.10, colliderColor: 0xffc400, mass: 0.75 }
 ];
 
 export const TIME_MODES = [
-  { k: 'auto', icon: '🔄', iconHtml: svgWrap('<circle cx="12" cy="12" r="7.5" fill="#fde047" stroke="#11131c" stroke-width="1.8"/><path d="M12 4.5 A7.5 7.5 0 0 1 12 19.5 Z" fill="#6366f1" stroke="#11131c" stroke-width="1.6"/>'), t: '🔄 Tự động' },
-  { k: 'day', icon: '☀️', iconHtml: svgWrap('<circle cx="12" cy="12" r="4.5" fill="#ffd23f" stroke="#11131c" stroke-width="1.8"/><path d="M12 2.5 V5 M12 19 V21.5 M2.5 12 H5 M19 12 H21.5 M5.2 5.2 L7 7 M17 17 L18.8 18.8 M18.8 5.2 L17 7 M7 17 L5.2 18.8" stroke="#11131c" stroke-width="2" stroke-linecap="round"/>'), t: '☀️ Ngày' },
-  { k: 'night', icon: '🌙', iconHtml: svgWrap('<path d="M15.5 4.5 A7.5 7.5 0 1 0 19.5 16.5 A6 6 0 0 1 15.5 4.5 Z" fill="#fef08a" stroke="#11131c" stroke-width="1.8" stroke-linejoin="round"/>'), t: '🌙 Đêm' }
+  { k: 'auto', icon: '🔄', iconHtml: svgWrap('<circle cx="12" cy="12" r="7.5" fill="#fde047" stroke="#11131c" stroke-width="1.8"/><path d="M12 4.5 A7.5 7.5 0 0 1 12 19.5 Z" fill="#6366f1" stroke="#11131c" stroke-width="1.6"/>'), t: '🔄 Auto' },
+  { k: 'day', icon: '☀️', iconHtml: svgWrap('<circle cx="12" cy="12" r="4.5" fill="#ffd23f" stroke="#11131c" stroke-width="1.8"/><path d="M12 2.5 V5 M12 19 V21.5 M2.5 12 H5 M19 12 H21.5 M5.2 5.2 L7 7 M17 17 L18.8 18.8 M18.8 5.2 L17 7 M7 17 L5.2 18.8" stroke="#11131c" stroke-width="2" stroke-linecap="round"/>'), t: '☀️ Day' },
+  { k: 'night', icon: '🌙', iconHtml: svgWrap('<path d="M15.5 4.5 A7.5 7.5 0 1 0 19.5 16.5 A6 6 0 0 1 15.5 4.5 Z" fill="#fef08a" stroke="#11131c" stroke-width="1.8" stroke-linejoin="round"/>'), t: '🌙 Night' }
 ];
 
 export const WEATHER_MODES = [
-  { k: 'auto', icon: '🌦️', iconHtml: WEATHER_AUTO_SVG, t: '🌦️ Thời tiết: Tự động (V)' },
-  { k: 'clear', icon: '🌤️', iconHtml: svgWrap('<circle cx="14.5" cy="9.5" r="4" fill="#ffd23f" stroke="#11131c" stroke-width="1.7"/><path d="M6 17 H15.5 A3 3 0 0 0 16 11.2 A4 4 0 0 0 8.5 10.5 A3.2 3.2 0 0 0 6 17 Z" fill="#f8fafc" stroke="#11131c" stroke-width="1.8" stroke-linejoin="round"/>'), t: '🌤️ Thời tiết: Quang đãng (V)' },
-  { k: 'rain', icon: '🌧️', iconHtml: svgWrap('<path d="M6 14 H16.5 A3 3 0 0 0 17 8.2 A4 4 0 0 0 9.2 7.5 A3.2 3.2 0 0 0 6 14 Z" fill="#cbd5e1" stroke="#11131c" stroke-width="1.8"/><path d="M8.5 16.5 L7.2 20 M12.5 16.5 L11.2 20 M16.5 16.5 L15.2 20" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>'), t: '🌧️ Thời tiết: Mưa (V)' },
-  { k: 'snow', icon: '❄️', iconHtml: svgWrap('<path d="M12 3 V21 M4.2 7.5 L19.8 16.5 M19.8 7.5 L4.2 16.5" stroke="#11131c" stroke-width="3.6" stroke-linecap="round"/><path d="M12 3 V21 M4.2 7.5 L19.8 16.5 M19.8 7.5 L4.2 16.5" stroke="#e0f2fe" stroke-width="1.8" stroke-linecap="round"/>'), t: '❄️ Thời tiết: Tuyết (V)' },
-  { k: 'fog', icon: '🌫️', iconHtml: svgWrap('<path d="M4 8 H18 M6 12.5 H20 M4 17 H16" stroke="#11131c" stroke-width="4" stroke-linecap="round"/><path d="M4 8 H18 M6 12.5 H20 M4 17 H16" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round"/>'), t: '🌫️ Thời tiết: Sương mù (V)' }
+  { k: 'auto', icon: '🌦️', iconHtml: WEATHER_AUTO_SVG, t: '🌦️ Weather: Auto (V)' },
+  { k: 'clear', icon: '🌤️', iconHtml: svgWrap('<circle cx="14.5" cy="9.5" r="4" fill="#ffd23f" stroke="#11131c" stroke-width="1.7"/><path d="M6 17 H15.5 A3 3 0 0 0 16 11.2 A4 4 0 0 0 8.5 10.5 A3.2 3.2 0 0 0 6 17 Z" fill="#f8fafc" stroke="#11131c" stroke-width="1.8" stroke-linejoin="round"/>'), t: '🌤️ Weather: Clear (V)' },
+  { k: 'rain', icon: '🌧️', iconHtml: svgWrap('<path d="M6 14 H16.5 A3 3 0 0 0 17 8.2 A4 4 0 0 0 9.2 7.5 A3.2 3.2 0 0 0 6 14 Z" fill="#cbd5e1" stroke="#11131c" stroke-width="1.8"/><path d="M8.5 16.5 L7.2 20 M12.5 16.5 L11.2 20 M16.5 16.5 L15.2 20" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/>'), t: '🌧️ Weather: Rain (V)' },
+  { k: 'snow', icon: '❄️', iconHtml: svgWrap('<path d="M12 3 V21 M4.2 7.5 L19.8 16.5 M19.8 7.5 L4.2 16.5" stroke="#11131c" stroke-width="3.6" stroke-linecap="round"/><path d="M12 3 V21 M4.2 7.5 L19.8 16.5 M19.8 7.5 L4.2 16.5" stroke="#e0f2fe" stroke-width="1.8" stroke-linecap="round"/>'), t: '❄️ Weather: Snow (V)' },
+  { k: 'fog', icon: '🌫️', iconHtml: svgWrap('<path d="M4 8 H18 M6 12.5 H20 M4 17 H16" stroke="#11131c" stroke-width="4" stroke-linecap="round"/><path d="M4 8 H18 M6 12.5 H20 M4 17 H16" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round"/>'), t: '🌫️ Weather: Fog (V)' }
 ];
 
 export const REP_SPDS = [0.25, 0.5, 1];

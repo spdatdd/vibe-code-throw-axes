@@ -37,7 +37,7 @@ http.createServer((req, res) => {
     req.on('end', () => {
       if (aborted) return;
       fs.mkdirSync(VIDEO_DIR, { recursive: true });
-      const name = 'nem-riu-' + new Date().toISOString().replace(/[:.]/g, '-') + '.webm';
+      const name = 'axe-throwing-' + new Date().toISOString().replace(/[:.]/g, '-') + '.webm';
       const outPath = path.join(VIDEO_DIR, name);
       fs.writeFileSync(outPath, Buffer.concat(chunks));
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -59,4 +59,4 @@ http.createServer((req, res) => {
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   fs.createReadStream(filePath).pipe(res);
-}).listen(8765, () => console.log('Server running at http://localhost:8765/Nem_Riu_3D.html'));
+}).listen(8765, () => console.log('Server running at http://localhost:8765/index.html'));

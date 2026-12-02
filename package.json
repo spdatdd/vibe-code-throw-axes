@@ -1,8 +1,8 @@
 {
-  "name": "thich-cam-riu",
+  "name": "axe-throwing",
   "version": "1.0.0",
   "private": true,
-  "description": "Trò chơi ném rìu 3D offline sử dụng Three.js",
+  "description": "Offline 3D axe throwing game built with Three.js",
   "scripts": {
     "start": "node server.js",
     "build:web": "node scripts/prepare-web.mjs",

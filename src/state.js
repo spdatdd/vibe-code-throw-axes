@@ -1,12 +1,9 @@
 import { CAM_Y, DRAG, GRAV } from './constants.js';
 
 let initialBest = 0;
-let initialLang = 'vi';
 let initialGfx = 1;
 try {
   initialBest = +localStorage.getItem('axeBest3d') || 0;
-  const savedLang = localStorage.getItem('axeLang3d');
-  if (savedLang === 'en' || savedLang === 'vi') initialLang = savedLang;
   const savedGfx = localStorage.getItem('axeGfx3d');
   if (savedGfx === '0' || savedGfx === '1' || savedGfx === '2') initialGfx = +savedGfx;
 } catch (e) {}
@@ -48,7 +45,6 @@ export const state = {
   autoThrow: false,
   showHitbox: false,
   devMode: false,
-  lang: initialLang,
   phys: { grav: GRAV, drag: DRAG, inertia: 1 },
 
   photoMode: false,
@@ -66,13 +62,6 @@ export const state = {
   followPos: new THREE.Vector3(0, CAM_Y, 0),
   followLook: new THREE.Vector3(0, 1.9, -15)
 };
-
-export function toggleLang() {
-  state.lang = state.lang === 'vi' ? 'en' : 'vi';
-  try {
-    localStorage.setItem('axeLang3d', state.lang);
-  } catch (e) {}
-}
 
 export function cycleGfx() {
   state.gfxIdx = (state.gfxIdx + 1) % 3;

@@ -1,5 +1,5 @@
-import { $, ov, AXES, AXE_TYPES, GRAPHICS_MODES, TR_R, TIME_MODES, WEATHER_MODES } from './constants.js';
-import { state, addScore, cycleGfx, toggleLang } from './state.js';
+import { $, ov, AXES, AXE_TYPES, GRAPHICS_MODES, POWER_SPEED, TR_R, TIME_MODES, WEATHER_MODES } from './constants.js';
+import { state, addScore, cycleGfx } from './state.js';
 import { tr } from './i18n.js';
 import { applyGraphics, scene, cam } from './scene.js';
 import { setTargetModel, setTargetRail, T, TR, tgShakeFx, standGrp, standPost, cartWheels } from './assets.js';
@@ -202,16 +202,6 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
           applyGraphics(cycleGfx());
           btn.textContent = gfxText();
         }
-      },
-      {
-        text: tr('langLabel'),
-        bg: '#9333ea',
-        fn: () => {
-          toggleLang();
-          document.title = tr('docTitle');
-          updHUD();
-          showSettings(onBack);
-        }
       }
     ]
   );
@@ -364,7 +354,7 @@ export function update(dt) {
   const dx = T.position.x - prevX;
   for (const w of cartWheels) w.rotation.z -= dx / 0.10;
 
-  if (state.aim) state.aim.hold += dt;
+  if (state.aim) state.aim.hold += dt * POWER_SPEED;
 
   if (state.thr) {
     state.thr.t += dt;
