@@ -135,7 +135,7 @@ export function autoFire() {
   // 2. Dự đoán vị trí & góc xoay của bia tại thời điểm rìu bay tới (cộng 0.72s lấy đà)
   const predTarget = tFly => {
     const tHit = state.tg.t + 0.72 + tFly * slow;
-    const px = Math.sin(tHit * 0.8) * state.tg.ampX;
+    const px = Math.sin(tHit * (state.tg.spdX || 0.8)) * state.tg.ampX;
     const py = Math.max(TR_R + 0.1, 1.9 + Math.sin(tHit * 1.1) * state.tg.amp);
     const rz = TR.rotation.z + state.tg.rs * (0.72 + tFly * slow);
     const c = Math.cos(rz);
@@ -185,7 +185,7 @@ export function autoFire() {
     const spin = -(4.0 + pTry * 13.5) * (0.85 + pitEst * 0.55) / Math.pow(effMass, 0.35);
     const thHit = 0.9 + spin * tFlyEst;
     const angScore = cfg.key === 'axe_double'
-      ? Math.max(Math.abs(Math.sin(thHit)), Math.cos(thHit))
+      ? Math.abs(Math.sin(thHit))
       : cfg.key === 'axe_tomahawk'
         ? Math.cos(thHit + 0.35)
         : Math.cos(thHit);
@@ -302,10 +302,12 @@ function stick(a, tip) {
 
   const m = makeAxe(a.typeKey);
   const piv = new THREE.Group();
-  const flip = a.typeKey === 'axe_double' && Math.sin(a.th) < 0 ? -1 : 1;
+  const flip = a.typeKey === 'axe_double'
+    ? (a.hitBladeSide ? -a.hitBladeSide : (Math.sin(a.th) < 0 ? -1 : 1))
+    : 1;
   const thN = Math.atan2(Math.sin(a.th), Math.cos(a.th));
   const imp = Math.max(-0.35, Math.min(0.25, thN * 0.4));
-  const rx = (a.typeKey === 'axe_double' ? 0.85 * flip : imp) + (Math.random() - 0.5) * 0.06;
+  const rx = (a.typeKey === 'axe_double' ? 1.12 * flip : imp) + (Math.random() - 0.5) * 0.06;
   const cM = Math.cos(rx);
   const sM = Math.sin(rx);
   const ty = a.tipY * flip;
@@ -604,6 +606,8 @@ export function stepAxe(dt) {
     let axeMinZ = Infinity, axeMaxZ = -Infinity;
     let bestBlade = null;
     let bestBody = null;
+    const bladeHits = [];
+    let minHitBladeZ = Infinity;
 
     for (let i = 0; i < shape.length; i++) {
       const pt = shape[i];
@@ -628,12 +632,36 @@ export function stepAxe(dt) {
         const dy = wy - T.position.y;
         if (Math.hypot(dx, dy) <= TR_R) {
           if (pt.blade) {
-            if (!bestBlade || wz < bestBlade.z) bestBlade = new THREE.Vector3(wx, wy, wz);
+            bladeHits.push({ x: wx, y: wy, z: wz, bladeSide: pt.bladeSide || 0 });
+            if (wz < minHitBladeZ) minHitBladeZ = wz;
           } else if (!bestBody || wz < bestBody.z) {
             bestBody = new THREE.Vector3(wx, wy, wz);
           }
         }
       }
+    }
+
+    if (bladeHits.length) {
+      let sx = 0, sy = 0, sz = 0, cnt = 0, sideSum = 0;
+      for (let i = 0; i < bladeHits.length; i++) {
+        const bh = bladeHits[i];
+        if (bh.z <= minHitBladeZ + 0.025) {
+          sx += bh.x;
+          sy += bh.y;
+          sz += bh.z;
+          sideSum += bh.bladeSide;
+          cnt++;
+        }
+      }
+      bestBlade = new THREE.Vector3(sx / cnt, sy / cnt, sz / cnt);
+      // Chiếu ngược điểm chạm về đúng mặt phẳng bia (z = hitZ) theo vận tốc bay để không bị lệch do bước thời gian
+      if (a.v.z < -0.1 && bestBlade.z < hitZ) {
+        const tBack = (hitZ - bestBlade.z) / a.v.z;
+        bestBlade.x += a.v.x * tBack;
+        bestBlade.y += a.v.y * tBack;
+        bestBlade.z = hitZ;
+      }
+      a.hitBladeSide = sideSum > 0 ? 1 : sideSum < 0 ? -1 : 0;
     }
 
     if (a.mode === 'fly' && (bestBlade || bestBody)) {

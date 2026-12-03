@@ -14,7 +14,6 @@ export const state = {
   phase: 'load',
   gameMode: 'challenge',
   challengeValid: true,
-  hasPlayed: false,
   lvl: 1,
   score: 0,
   lvlScore: 0,
@@ -35,7 +34,7 @@ export const state = {
   settle: 0,
   time: 0,
   fdt: 0.016,
-  tg: { z: -18, rs: 0, amp: 0, ampX: 0, t: 0 },
+  tg: { z: -18, rs: 0, amp: 0, ampX: 0, spdX: 0.8, t: 0 },
 
   axeIdx: 0,
   tmIdx: 1,

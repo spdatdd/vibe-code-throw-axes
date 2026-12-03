@@ -62,7 +62,7 @@ const WEATHER_AUTO_SVG = svgWrap(
 
 export const AXE_TYPES = [
   { key: 'axe', icon: '🪓', iconHtml: VIKING_AXE_SVG, label: '🪓 Viking Axe', gripScale: 0.48, tipZ: 0.50, tipY: 0.04, colliderColor: 0x00e5ff, mass: 1.0 },
-  { key: 'axe_double', icon: '⚔️', iconHtml: DOUBLE_AXE_SVG, label: '⚔️ Double Axe', gripScale: 0.46, tipZ: 0.34, tipY: -0.35, colliderColor: 0xff3d7f, mass: 1.35 },
+  { key: 'axe_double', icon: '⚔️', iconHtml: DOUBLE_AXE_SVG, label: '⚔️ Double Axe', gripScale: 0.46, tipZ: 0.30, tipY: -0.37, colliderColor: 0xff3d7f, mass: 1.35 },
   { key: 'axe_tomahawk', icon: '🪶', iconHtml: TOMAHAWK_SVG, label: '🪶 Tomahawk', gripScale: 0.50, tipZ: 0.44, tipY: -0.10, colliderColor: 0xffc400, mass: 0.75 }
 ];
 

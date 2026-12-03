@@ -2,7 +2,7 @@ import { $, ov, AXES, AXE_TYPES, GRAPHICS_MODES, POWER_SPEED, TR_R, TIME_MODES, 
 import { state, addScore, cycleGfx } from './state.js';
 import { tr } from './i18n.js';
 import { applyGraphics, scene, cam } from './scene.js';
-import { setTargetModel, setTargetRail, T, TR, tgShakeFx, standGrp, standPost, cartWheels } from './assets.js';
+import { getRailMaxAmpX, setTargetModel, setTargetRail, T, TR, tgShakeFx, standGrp, standPost, cartWheels } from './assets.js';
 import { applyDevMode, canAim, show, toggleFollow, toggleTime, toggleWeather, updAxeBtn, updHUD } from './hud.js';
 import { togglePhoto } from './photo.js';
 import { clearLastRec, finishRec, pushRecFrame, stopReplay } from './replay.js';
@@ -21,7 +21,6 @@ export function clearStuck() {
 }
 
 export function startLevel(n) {
-  state.hasPlayed = true;
   if (n === 1 && state.gameMode === 'challenge') {
     state.score = 0;
     state.challengeValid = !state.autoThrow;
@@ -48,8 +47,9 @@ export function startLevel(n) {
   state.tg.t = 0;
   TR.rotation.z = 0;
   state.tg.rs = n < 2 ? 0 : (0.5 + 0.35 * (n - 2)) * (n % 2 ? 1 : -1);
-  state.tg.amp = n < 3 ? 0 : Math.min(0.4 * (n - 2), 1.4);
-  state.tg.ampX = n < 4 ? 0 : Math.min(0.5 * (n - 3), 2);
+  state.tg.amp = n === 3 ? 0.4 : 0;
+  state.tg.ampX = n < 4 ? 0 : getRailMaxAmpX();
+  state.tg.spdX = n < 4 ? 0 : Math.min(0.45 + 0.08 * (n - 4), 0.95);
   setTargetRail(state.tg.ampX, state.tg.z);
   const rng = $('distRng');
   if (rng) rng.value = Math.round(-state.tg.z * 10) / 10;
@@ -137,9 +137,7 @@ export function showMenu() {
     }
   };
   const settingsBtn = { text: tr('settings'), bg: '#0f766e', fn: () => showSettings(showMenu) };
-  const extra = state.hasPlayed
-    ? [axeBtn, settingsBtn, { text: tr('playAgain'), bg: '#0284c7', fn: restartCurrentMode }]
-    : [axeBtn, settingsBtn];
+  const extra = [axeBtn, settingsBtn];
   show(
     tr('gameTitle'),
     '',
@@ -320,7 +318,7 @@ export function update(dt) {
   state.tg.t += sdt;
   TR.rotation.z += state.tg.rs * sdt;
   T.position.set(
-    Math.sin(state.tg.t * 0.8) * state.tg.ampX,
+    Math.sin(state.tg.t * state.tg.spdX) * state.tg.ampX,
     Math.max(TR_R + 0.1, 1.9 + Math.sin(state.tg.t * 1.1) * state.tg.amp),
     state.tg.z - state.tgRecoil
   );

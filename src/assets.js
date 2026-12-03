@@ -287,14 +287,18 @@ function boxCorners(b, blade) {
   return out;
 }
 
-/** Tính và cache 2 khối hộp bao bọc đơn giản (lưỡi + thân/cán) cho từng loại rìu. */
+/** Tính và cache các khối hộp bao bọc (lưỡi + thân/cán) và tập điểm va chạm cho từng loại rìu. */
 function getAxeBounds(typeKey = AXE_TYPES[state.axeIdx].key) {
   if (axeBoundsCache[typeKey]) return axeBoundsCache[typeKey];
   const m = buildBaseAxe(typeKey);
   m.updateMatrixWorld(true);
 
+  const isDouble = typeKey === 'axe_double';
   const bladeBox = emptyBox();
+  const topBladeBox = emptyBox();
+  const botBladeBox = emptyBox();
   const bodyBox = emptyBox();
+  const doubleBladeVerts = isDouble ? [] : null;
   const v = new THREE.Vector3();
   m.traverse(n => {
     if (!n.isMesh || !n.geometry || !n.geometry.attributes || !n.geometry.attributes.position) return;
@@ -303,16 +307,70 @@ function getAxeBounds(typeKey = AXE_TYPES[state.axeIdx].key) {
       v.fromBufferAttribute(pos, i).applyMatrix4(n.matrixWorld);
       const mz = v.z - AXE_PIVOT_Z;
       const isBlade = isBladePoint(typeKey, v.x, v.y, mz);
-      if (isBlade) expandBox(bladeBox, v.x, v.y, v.z);
-      else if (mz > -0.10) expandBox(bodyBox, v.x, v.y, v.z);
+      if (isBlade) {
+        if (isDouble) {
+          expandBox(v.y >= 0 ? topBladeBox : botBladeBox, v.x, v.y, v.z);
+          if (Math.abs(v.y) > 0.08) doubleBladeVerts.push({ y: v.y, z: v.z });
+        } else {
+          expandBox(bladeBox, v.x, v.y, v.z);
+        }
+      } else if (mz > -0.10) {
+        expandBox(bodyBox, v.x, v.y, v.z);
+      }
     }
   });
 
-  // Nới khối bao lưỡi rộng hơn một chút để tăng độ nhạy trúng đích; thu nhỏ khối cán ôm sát tay cầm
-  if (Number.isFinite(bladeBox.minX)) {
-    bladeBox.minX -= 0.04; bladeBox.minY -= 0.05; bladeBox.minZ -= 0.06;
-    bladeBox.maxX += 0.04; bladeBox.maxY += 0.05; bladeBox.maxZ += 0.03;
+  const padBox = (b, px, py, pzMin, pzMax) => {
+    if (!Number.isFinite(b.minX)) return;
+    b.minX -= px; b.minY -= py; b.minZ -= pzMin;
+    b.maxX += px; b.maxY += py; b.maxZ += pzMax;
+  };
+
+  let bladeBoxes;
+  let bladePts;
+  if (isDouble) {
+    padBox(topBladeBox, 0.02, 0.02, 0.02, 0.01);
+    padBox(botBladeBox, 0.02, 0.02, 0.02, 0.01);
+    bladeBoxes = [botBladeBox, topBladeBox].filter(b => Number.isFinite(b.minX));
+    // Lấy mẫu dọc mép cắt cong thực tế của cả 2 lưỡi tại x = 0 để tránh góc hộp rỗng làm lệch điểm cắm
+    bladePts = [];
+    for (const side of [-1, 1]) {
+      const sideVerts = doubleBladeVerts.filter(p => side * p.y > 0.08);
+      if (!sideVerts.length) continue;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const p of sideVerts) {
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+      const bins = 6;
+      for (let b = 0; b < bins; b++) {
+        const z0 = minZ + ((maxZ - minZ) * b) / bins;
+        const z1 = minZ + ((maxZ - minZ) * (b + 1)) / bins;
+        let best = null;
+        for (const p of sideVerts) {
+          if (p.z >= z0 && p.z <= z1) {
+            if (!best || side * p.y > side * best.y) best = p;
+          }
+        }
+        if (best) {
+          bladePts.push({
+            x: 0,
+            y: best.y + side * 0.012,
+            z: best.z - 0.01,
+            blade: true,
+            bladeSide: side
+          });
+        }
+      }
+    }
+  } else {
+    // Nới khối bao lưỡi rộng hơn một chút để tăng độ nhạy trúng đích
+    padBox(bladeBox, 0.04, 0.05, 0.06, 0.03);
+    bladeBoxes = Number.isFinite(bladeBox.minX) ? [bladeBox] : [];
+    bladePts = boxCorners(bladeBox, true);
   }
+
   if (Number.isFinite(bodyBox.minX)) {
     const cx = (bodyBox.minX + bodyBox.maxX) * 0.5;
     const cy = (bodyBox.minY + bodyBox.maxY) * 0.5;
@@ -322,7 +380,7 @@ function getAxeBounds(typeKey = AXE_TYPES[state.axeIdx].key) {
     bodyBox.maxY = Math.min(bodyBox.maxY, cy + 0.05);
   }
 
-  let pts = [...boxCorners(bladeBox, true), ...boxCorners(bodyBox, false)];
+  let pts = [...bladePts, ...boxCorners(bodyBox, false)];
   if (!pts.length) {
     const cfg = AXE_TYPES.find(x => x.key === typeKey) || AXE_TYPES[0];
     pts = [
@@ -331,7 +389,7 @@ function getAxeBounds(typeKey = AXE_TYPES[state.axeIdx].key) {
     ];
   }
 
-  axeBoundsCache[typeKey] = { bladeBox, bodyBox, pts };
+  axeBoundsCache[typeKey] = { bladeBox, bladeBoxes, bodyBox, pts };
   return axeBoundsCache[typeKey];
 }
 
@@ -379,11 +437,11 @@ export function makeAxe(typeKey = AXE_TYPES[state.axeIdx].key) {
   g.add(m);
 
   // Màu theo chức năng: Đỏ = Lưỡi rìu (Hitbox cắm), Vàng = Cán/Thân (Bounce Box)
-  const { bladeBox, bodyBox } = getAxeBounds(typeKey);
+  const { bladeBoxes, bodyBox } = getAxeBounds(typeKey);
   const colLayer = new THREE.Group();
   colLayer.visible = state.showHitbox;
   colLayer.userData = { isCollider: true };
-  addBoxOverlay(colLayer, bladeBox, 0xff3d5a);
+  for (const bb of bladeBoxes) addBoxOverlay(colLayer, bb, 0xff3d5a);
   addBoxOverlay(colLayer, bodyBox, 0xffc400);
   g.add(colLayer);
 
@@ -531,6 +589,15 @@ export function setTargetModel(lvlNum) {
   targetMeshes.push(tgCol);
 }
 
+const RAIL_SPAN = 5.0;
+const RAIL_STOP_HALF = 0.05;
+let railMaxAmpX = 1.9;
+
+/** Biên độ di chuyển tối đa để bệ xe chạy hết chiều dài đường ray mà không chạm/xuyên thanh chặn. */
+export function getRailMaxAmpX() {
+  return railMaxAmpX;
+}
+
 /** Tạo/ẩn đường ray nằm ngang hết chiều rộng con đường (5m) cho bệ đỡ bia từ màn 4. */
 export function setTargetRail(ampX, z) {
   while (railGrp.children.length) railGrp.remove(railGrp.children[0]);
@@ -548,7 +615,7 @@ export function setTargetRail(ampX, z) {
   railGrp.position.set(0, 0, z - 0.32);
 
   // Con đường (lane) rộng 5m (x từ -2.5 đến +2.5)
-  const span = 5.0;
+  const span = RAIL_SPAN;
   const railMat = makeToonMaterial({ map: ironTex });
   const tieMat = makeToonMaterial({ map: woodTex, color: 0x9c7b5c });
   const stopMat = makeToonMaterial({ map: ironTex, color: 0xb84b1a });
@@ -614,6 +681,8 @@ export function buildEnvironment() {
   const deckD = Math.max(0.72, (Number.isFinite(stLb.minZ) ? stLb.maxZ - stLb.minZ : 0.56) + 0.18);
   const deckCx = Number.isFinite(stLb.minX) ? (stLb.minX + stLb.maxX) * 0.5 : 0;
   const deckCz = Number.isFinite(stLb.minZ) ? (stLb.minZ + stLb.maxZ) * 0.5 : 0;
+  const cartHalfX = Math.abs(deckCx) + deckW * 0.5;
+  railMaxAmpX = Math.max(0.5, RAIL_SPAN * 0.5 - RAIL_STOP_HALF - cartHalfX - 0.02);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.08, deckD), deckMat);
   deck.position.set(deckCx, 0.14, deckCz);
   deck.castShadow = deck.receiveShadow = true;

@@ -1,4 +1,4 @@
-import { $, AXE_TYPES } from './constants.js';
+import { $, AXE_TYPES, POWER_SPEED } from './constants.js';
 import { state } from './state.js';
 import { initAudio } from './audio.js';
 import { R } from './scene.js';
@@ -133,7 +133,7 @@ export function bindInputs() {
     if (!state.aim) return;
     const { dx, dy, hold } = state.aim;
     state.aim = null;
-    if ((hold >= 0.08 || Math.hypot(dx, dy) > 14) && canAim()) startThrow(dx, dy, hold);
+    if ((hold >= 0.08 * POWER_SPEED || Math.hypot(dx, dy) > 14) && canAim()) startThrow(dx, dy, hold);
   });
 
   cvs.addEventListener('pointercancel', () => {

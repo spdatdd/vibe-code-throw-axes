@@ -4,7 +4,6 @@ const DICT = {
   challengeBtn: '🔥 Challenge (Levels 1–10)',
   practiceBtn: '🎯 Practice (Select Level)',
   axeTypePrefix: '🛡️ Axe: ',
-  playAgain: '🔁 Play Again',
   devLabel: '🛠 Developer Mode: ',
   on: 'On',
   off: 'Off',

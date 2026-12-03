@@ -6,7 +6,7 @@ import { makeAxe, T } from './assets.js';
 import { canAim } from './hud.js';
 import { aimVec, tipOf } from './aim.js';
 import { getReplayState } from './replay.js';
-import { createTrailMaterial } from './shaders.js';
+import { createAimDotMaterial, createAimMarkerMaterial, createTrailMaterial } from './shaders.js';
 
 // ================= HIỂN THỊ & TAY CẦM RÌU =================
 const axePivot = new THREE.Group();
@@ -51,15 +51,255 @@ const TRAIL_PALETTES = {
   axe_tomahawk: [0xffffff, 0xffffff, 0xffffff]
 };
 
-const dots = [];
-for (let i = 0; i < 40; i++) {
-  const d = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 6, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })
-  );
-  d.visible = false;
-  scene.add(d);
-  dots.push(d);
+const MAX_AIM_DOTS = 40;
+const MAX_SIM_STEPS = 280;
+const AIM_PREVIEW_RATIO = 0.80;
+const aimDotPos = new Float32Array(MAX_AIM_DOTS * 4 * 3);
+const aimDotMeta = new Float32Array(MAX_AIM_DOTS * 4 * 3);
+const aimDotCorner = new Float32Array(MAX_AIM_DOTS * 4 * 2);
+const aimDotIdx = [];
+for (let i = 0; i < MAX_AIM_DOTS; i++) {
+  const ci = i * 8;
+  aimDotCorner[ci] = -1;     aimDotCorner[ci + 1] = -1;
+  aimDotCorner[ci + 2] = 1;  aimDotCorner[ci + 3] = -1;
+  aimDotCorner[ci + 4] = 1;  aimDotCorner[ci + 5] = 1;
+  aimDotCorner[ci + 6] = -1; aimDotCorner[ci + 7] = 1;
+  const v0 = i * 4;
+  aimDotIdx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+}
+const aimDotGeo = new THREE.BufferGeometry();
+aimDotGeo.setAttribute('position', new THREE.BufferAttribute(aimDotPos, 3));
+aimDotGeo.setAttribute('aMeta', new THREE.BufferAttribute(aimDotMeta, 3));
+aimDotGeo.setAttribute('aCorner', new THREE.BufferAttribute(aimDotCorner, 2));
+aimDotGeo.setIndex(aimDotIdx);
+aimDotGeo.setDrawRange(0, 0);
+
+const aimDotsMesh = new THREE.Mesh(aimDotGeo, createAimDotMaterial());
+aimDotsMesh.frustumCulled = false;
+aimDotsMesh.renderOrder = 4;
+aimDotsMesh.visible = false;
+scene.add(aimDotsMesh);
+
+const aimMarkerMat = createAimMarkerMaterial();
+const aimMarkerMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aimMarkerMat);
+aimMarkerMesh.frustumCulled = false;
+aimMarkerMesh.renderOrder = 5;
+aimMarkerMesh.visible = false;
+scene.add(aimMarkerMesh);
+
+const simX = new Float32Array(MAX_SIM_STEPS + 1);
+const simY = new Float32Array(MAX_SIM_STEPS + 1);
+const simZ = new Float32Array(MAX_SIM_STEPS + 1);
+const simS = new Float32Array(MAX_SIM_STEPS + 1);
+const dotTmpX = new Float32Array(MAX_AIM_DOTS);
+const dotTmpY = new Float32Array(MAX_AIM_DOTS);
+const dotTmpZ = new Float32Array(MAX_AIM_DOTS);
+const dotTmpR = new Float32Array(MAX_AIM_DOTS);
+const dotTmpA = new Float32Array(MAX_AIM_DOTS);
+const dotTmpU = new Float32Array(MAX_AIM_DOTS);
+
+function smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function hideAimDots() {
+  if (aimDotsMesh.visible) {
+    aimDotsMesh.visible = false;
+    aimDotGeo.setDrawRange(0, 0);
+  }
+  aimMarkerMesh.visible = false;
+}
+
+function updateAimDots(a, effMass, cfg) {
+  const hitZ = T.position.z + state.targetFrontZ;
+  const distToTarget = Math.max(4, ORIGIN.z - hitZ);
+  const stopZ = ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
+  const targetCheckZ = hitZ + (cfg ? cfg.tipZ * 0.5 : 0.22);
+  const groundY = 0.04;
+  const h = 0.01;
+  const dragK = 1 - (state.phys.drag / effMass) * h;
+
+  const p = _aimPos.copy(ORIGIN);
+  const v = _aimVel.copy(a.v);
+  simX[0] = p.x;
+  simY[0] = p.y;
+  simZ[0] = p.z;
+  simS[0] = 0;
+
+  let simCount = 1;
+  let landKind = null;
+  let landX = 0, landY = 0, landZ = 0;
+  let lastPx = p.x, lastPy = p.y, lastPz = p.z;
+
+  for (let i = 0; i < MAX_SIM_STEPS; i++) {
+    const px = p.x, py = p.y, pz = p.z;
+    lastPx = px; lastPy = py; lastPz = pz;
+    v.y -= state.phys.grav * h;
+    v.multiplyScalar(dragK);
+    p.addScaledVector(v, h);
+
+    let nx = p.x, ny = p.y, nz = p.z;
+    let done = false;
+    let f = 1;
+    let fGround = 2;
+    let fStop = 2;
+    if (ny <= groundY && py > groundY) {
+      fGround = (py - groundY) / (py - ny);
+      f = Math.min(f, fGround);
+      done = true;
+    }
+    if (nz <= stopZ && pz > stopZ) {
+      fStop = (pz - stopZ) / (pz - nz);
+      f = Math.min(f, fStop);
+      done = true;
+    }
+    if (done) {
+      nx = px + (nx - px) * f;
+      ny = py + (ny - py) * f;
+      nz = pz + (nz - pz) * f;
+      if (fGround <= fStop && fGround <= 1) {
+        landKind = 'ground';
+        landX = nx;
+        landY = groundY + 0.01;
+        landZ = nz;
+      }
+    }
+
+    simX[simCount] = nx;
+    simY[simCount] = ny;
+    simZ[simCount] = nz;
+    simS[simCount] = simS[simCount - 1] + Math.hypot(nx - px, ny - py, nz - pz);
+    simCount++;
+    if (done) break;
+  }
+
+  // Tiếp tục mô phỏng qua đoạn 80% để tìm vị trí rơi/chạm thực tế trên mặt bia hoặc mặt đất
+  if (!landKind) {
+    if (p.y <= groundY && lastPy > groundY) {
+      const f = (lastPy - groundY) / (lastPy - p.y);
+      landKind = 'ground';
+      landX = lastPx + (p.x - lastPx) * f;
+      landY = groundY + 0.01;
+      landZ = lastPz + (p.z - lastPz) * f;
+    } else {
+      for (let i = 0; i < 380; i++) {
+        const px = p.x, py = p.y, pz = p.z;
+        v.y -= state.phys.grav * h;
+        v.multiplyScalar(dragK);
+        p.addScaledVector(v, h);
+
+        if (pz > targetCheckZ && p.z <= targetCheckZ) {
+          const f = (pz - targetCheckZ) / (pz - p.z);
+          const hx = px + (p.x - px) * f;
+          const hy = py + (p.y - py) * f;
+          const dT = Math.hypot(hx - T.position.x, hy - T.position.y);
+          if (dT <= TR_R) {
+            landKind = dT <= 0.17 ? 'bull' : 'target';
+            landX = hx;
+            landY = hy;
+            landZ = hitZ + 0.04;
+            break;
+          }
+        }
+        if (py > groundY && p.y <= groundY) {
+          const f = (py - groundY) / (py - p.y);
+          landKind = 'ground';
+          landX = px + (p.x - px) * f;
+          landY = groundY + 0.01;
+          landZ = pz + (p.z - pz) * f;
+          break;
+        }
+      }
+    }
+  }
+
+  const totalS = simS[simCount - 1];
+  if (simCount < 2 || totalS < 0.2) {
+    hideAimDots();
+    return;
+  }
+
+  const stepLen = Math.max(0.75, distToTarget * 0.058);
+  const phase = (state.time * 2.0) % 1;
+  let segIdx = 0;
+  let dotCount = 0;
+
+  for (let i = 0; i < MAX_AIM_DOTS; i++) {
+    const s = (i + phase) * stepLen;
+    if (s >= totalS) break;
+    while (segIdx < simCount - 2 && simS[segIdx + 1] < s) segIdx++;
+    const s0 = simS[segIdx];
+    const s1 = simS[segIdx + 1];
+    const frac = s1 > s0 ? (s - s0) / (s1 - s0) : 0;
+    const x = simX[segIdx] + (simX[segIdx + 1] - simX[segIdx]) * frac;
+    const y = simY[segIdx] + (simY[segIdx + 1] - simY[segIdx]) * frac;
+    const z = simZ[segIdx] + (simZ[segIdx + 1] - simZ[segIdx]) * frac;
+
+    const u = s / totalS;
+    const fadeIn = smoothstep(0.35 * stepLen, 1.35 * stepLen, s);
+    const fadeOut = 1 - smoothstep(0.45, 1.0, u);
+    const alpha = fadeIn * fadeOut * 0.96;
+    if (alpha < 0.02) continue;
+
+    const camDist = Math.hypot(x - cam.position.x, y - cam.position.y, z - cam.position.z);
+    const radius = (0.022 + camDist * 0.0032) * (0.72 + 0.28 * fadeIn) * (1 - 0.35 * u * u);
+
+    dotTmpX[dotCount] = x;
+    dotTmpY[dotCount] = y;
+    dotTmpZ[dotCount] = z;
+    dotTmpR[dotCount] = radius;
+    dotTmpA[dotCount] = alpha;
+    dotTmpU[dotCount] = u;
+    dotCount++;
+  }
+
+  if (dotCount === 0) {
+    hideAimDots();
+    return;
+  }
+
+  // Ghi từ xa về gần để alpha blending của các chấm trong suốt luôn chuẩn xác
+  for (let d = 0; d < dotCount; d++) {
+    const src = dotCount - 1 - d;
+    const x = dotTmpX[src], y = dotTmpY[src], z = dotTmpZ[src];
+    const r = dotTmpR[src], al = dotTmpA[src], u = dotTmpU[src];
+    const base = d * 12;
+    for (let k = 0; k < 4; k++) {
+      const o = base + k * 3;
+      aimDotPos[o] = x;
+      aimDotPos[o + 1] = y;
+      aimDotPos[o + 2] = z;
+      aimDotMeta[o] = r;
+      aimDotMeta[o + 1] = al;
+      aimDotMeta[o + 2] = u;
+    }
+  }
+
+  aimDotGeo.attributes.position.needsUpdate = true;
+  aimDotGeo.attributes.aMeta.needsUpdate = true;
+  aimDotGeo.setDrawRange(0, dotCount * 6);
+  aimDotsMesh.visible = true;
+
+  // Cập nhật vòng tâm 3D tại điểm rơi/chạm dự đoán
+  if (landKind === 'target' || landKind === 'bull') {
+    aimMarkerMesh.position.set(landX, landY, landZ);
+    aimMarkerMesh.rotation.set(0, 0, 0);
+    aimMarkerMesh.scale.setScalar(landKind === 'bull' ? 0.23 : 0.26);
+    aimMarkerMat.uniforms.uColor.value.setHex(landKind === 'bull' ? 0xffd23f : 0x4ade80);
+    aimMarkerMat.uniforms.uTime.value = state.time;
+    aimMarkerMesh.visible = true;
+  } else if (landKind === 'ground') {
+    aimMarkerMesh.position.set(landX, landY, landZ);
+    aimMarkerMesh.rotation.set(-Math.PI / 2, 0, 0);
+    const camDist = Math.hypot(landX - cam.position.x, landY - cam.position.y, landZ - cam.position.z);
+    aimMarkerMesh.scale.setScalar(Math.min(0.68, 0.24 + camDist * 0.013));
+    aimMarkerMat.uniforms.uColor.value.setHex(0xff6b4a);
+    aimMarkerMat.uniforms.uTime.value = state.time;
+    aimMarkerMesh.visible = true;
+  } else {
+    aimMarkerMesh.visible = false;
+  }
 }
 
 const pow = $('pow');
@@ -275,7 +515,7 @@ export function render() {
     cam.rotation.set(state.pmCam.pit, state.pmCam.yaw, 0, 'YXZ');
     axePivot.visible = false;
     pow.style.display = elv.style.display = spinInfo.style.display = 'none';
-    dots.forEach(d => { d.visible = false; });
+    hideAimDots();
     const distEl = $('hudDist');
   if (distEl) {
     const distTxt = Math.hypot(T.position.x, T.position.z + state.targetFrontZ).toFixed(1) + 'm';
@@ -299,27 +539,7 @@ export function render() {
     const effMass = cfg.mass * state.phys.inertia;
     const a = aimVec(state.aim.dx, state.aim.dy, state.aim.hold, effMass);
     cam.rotation.set(0, -a.yaw * 0.5, 0, 'YXZ');
-    const spRef = 20 / Math.sqrt(effMass);
-    const p = _aimPos.copy(ORIGIN);
-    const v = _aimVel.set(
-      spRef * Math.cos(a.pit) * Math.sin(a.yaw),
-      spRef * Math.sin(a.pit),
-      -spRef * Math.cos(a.pit) * Math.cos(a.yaw)
-    );
-    let alive = true;
-    dots.forEach((d, i) => {
-      if (alive) {
-        for (let k = 0; k < 2; k++) {
-          v.y -= state.phys.grav * 0.03;
-          v.multiplyScalar(1 - (state.phys.drag / effMass) * 0.03);
-          p.addScaledVector(v, 0.03);
-        }
-      }
-      if (p.y < 0 || p.z < state.tg.z - 1) alive = false;
-      d.visible = alive;
-      d.position.copy(p);
-      d.scale.setScalar(1 - i * 0.015);
-    });
+    updateAimDots(a, effMass, cfg);
     pi.style.height = a.p * 100 + '%';
     pi.style.background = a.p < 0.6 ? '#8fd14f' : a.p < 0.85 ? '#ffd23f' : '#e8452b';
     ei.style.height = a.el * 100 + '%';
@@ -334,7 +554,7 @@ export function render() {
       spinInfo.style.display = 'none';
     }
   } else {
-    dots.forEach(d => { d.visible = false; });
+    hideAimDots();
     if (state.autoThrow) {
       on = true;
       if (state.thr) {

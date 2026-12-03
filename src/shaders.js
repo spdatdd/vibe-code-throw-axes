@@ -170,6 +170,136 @@ export function createTrailMaterial() {
   });
 }
 
+/** Tạo ShaderMaterial cho các chấm quỹ đạo dự đoán kiểu truyện tranh (billboard tròn, viền mực đen, cel-shaded, mờ dần). */
+export function createAimDotMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: /* glsl */ `
+      attribute vec2 aCorner;
+      attribute vec3 aMeta;
+      varying vec2 vCorner;
+      varying float vAlpha;
+      varying float vProgress;
+      void main() {
+        vCorner = aCorner;
+        vAlpha = aMeta.y;
+        vProgress = aMeta.z;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        mvPos.xy += aCorner * aMeta.x;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vCorner;
+      varying float vAlpha;
+      varying float vProgress;
+      void main() {
+        float r = length(vCorner);
+        if (r > 1.0 || vAlpha < 0.01) discard;
+
+        // Khử răng cưa mép ngoài + viền mực đen sắc nét kiểu comic
+        float edgeAA = 1.0 - smoothstep(0.86, 1.0, r);
+        float inkMask = smoothstep(0.68, 0.78, r);
+
+        // Lõi cel-shaded chuyển sắc nhẹ từ trắng kem -> xanh sáng theo chiều dài quỹ đạo
+        vec3 baseCol = mix(vec3(1.0, 0.99, 0.92), vec3(0.76, 0.93, 1.0), vProgress);
+        float shade = step(0.16, vCorner.x * 0.65 - vCorner.y * 0.75);
+        vec3 bodyCol = mix(baseCol, baseCol * vec3(0.80, 0.88, 0.97), shade * 0.55);
+
+        // Đốm phản sáng nhỏ góc trên trái đặc trưng phong cách hoạt hình
+        float spec = 1.0 - smoothstep(0.14, 0.27, length(vCorner - vec2(-0.24, 0.26)));
+        bodyCol = mix(bodyCol, vec3(1.0), spec * 0.88);
+
+        vec3 inkCol = vec3(0.07, 0.08, 0.13);
+        vec3 finalCol = mix(bodyCol, inkCol, inkMask);
+
+        float alpha = edgeAA * vAlpha;
+        if (alpha < 0.015) discard;
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `
+  });
+}
+
+/** Tạo ShaderMaterial cho vòng tâm 3D đánh dấu vị trí rơi/chạm dự đoán kiểu truyện tranh. */
+export function createAimMarkerMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0x4ade80) }
+    },
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        if (length(p) > 1.0) discard;
+
+        // Nhịp thở nhẹ & xoay chậm 4 vạch chữ thập
+        float pulse = 1.0 + sin(uTime * 5.5) * 0.035;
+        vec2 q = p / pulse;
+        float rq = length(q);
+
+        float ang = uTime * 1.1;
+        float c = cos(ang), s = sin(ang);
+        vec2 rot = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+        vec2 ar = abs(rot);
+
+        // Vòng tròn ngoài + viền mực đen comic
+        float ringFill = (1.0 - smoothstep(0.70, 0.75, rq)) * smoothstep(0.55, 0.60, rq);
+        float ringInk  = (1.0 - smoothstep(0.80, 0.85, rq)) * smoothstep(0.46, 0.51, rq);
+
+        // 4 vạch tâm chữ thập xoay nhẹ
+        float inTickR = smoothstep(0.36, 0.39, rq) * (1.0 - smoothstep(0.87, 0.92, rq));
+        float tickFillX = (1.0 - smoothstep(0.048, 0.068, ar.y)) * inTickR * smoothstep(0.36, 0.39, ar.x);
+        float tickFillY = (1.0 - smoothstep(0.048, 0.068, ar.x)) * inTickR * smoothstep(0.36, 0.39, ar.y);
+        float tickFill = max(tickFillX, tickFillY);
+
+        float inTickInkR = smoothstep(0.31, 0.34, rq) * (1.0 - smoothstep(0.92, 0.97, rq));
+        float tickInkX = (1.0 - smoothstep(0.095, 0.115, ar.y)) * inTickInkR * smoothstep(0.31, 0.34, ar.x);
+        float tickInkY = (1.0 - smoothstep(0.095, 0.115, ar.x)) * inTickInkR * smoothstep(0.31, 0.34, ar.y);
+        float tickInk = max(tickInkX, tickInkY);
+
+        // Chấm tâm chính giữa
+        float dotFill = 1.0 - smoothstep(0.12, 0.16, rq);
+        float dotInk  = 1.0 - smoothstep(0.20, 0.25, rq);
+
+        float fillMask = max(max(ringFill, tickFill), dotFill);
+        float inkMask  = max(max(ringInk, tickInk), dotInk);
+        float discBg   = (1.0 - smoothstep(0.54, 0.58, rq)) * 0.22;
+
+        float totalAlpha = max(inkMask * 0.96, discBg);
+        if (totalAlpha < 0.02) discard;
+
+        vec3 inkCol = vec3(0.07, 0.08, 0.13);
+        vec3 coreCol = mix(uColor, vec3(1.0, 0.99, 0.95), dotFill * 0.65);
+        vec3 finalCol = mix(uColor, inkCol, clamp(inkMask, 0.0, 1.0));
+        finalCol = mix(finalCol, coreCol, clamp(fillMask, 0.0, 1.0));
+
+        gl_FragColor = vec4(finalCol, totalAlpha);
+      }
+    `
+  });
+}
+
 /** Tạo ShaderMaterial cho vòng sóng xung kích va chạm kiểu truyện tranh (cel-shaded + viền mực + cắt gọn trong mặt bia). */
 export function createToonRingMaterial(colorHex = 0x00f0ff, offsetX = 0, offsetY = 0, maxRadius = 1.23) {
   return new THREE.ShaderMaterial({

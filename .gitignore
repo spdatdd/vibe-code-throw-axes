@@ -1,6 +1,9 @@
 node_modules/
 www/
 android/
+release/
+store-assets/
+start-server.bat
 *.zip
 *.jks
 *.keystore
