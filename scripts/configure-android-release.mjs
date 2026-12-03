@@ -9,6 +9,7 @@ const APP_BUILD_GRADLE = path.join(ANDROID_DIR, 'app', 'build.gradle');
 
 const versionCode = parseInt(process.env.VERSION_CODE || '1', 10);
 const versionName = process.env.VERSION_NAME || '1.0.0';
+const minSdk = parseInt(process.env.MIN_SDK || '24', 10);
 const targetSdk = parseInt(process.env.TARGET_SDK || '35', 10);
 
 if (!fs.existsSync(APP_BUILD_GRADLE)) {
@@ -16,13 +17,14 @@ if (!fs.existsSync(APP_BUILD_GRADLE)) {
   process.exit(1);
 }
 
-// 1. Update compileSdkVersion and targetSdkVersion to meet Google Play requirements (API 35+)
+// 1. Update minSdkVersion (>=24 for Play Integrity), compileSdkVersion & targetSdkVersion (API 35+)
 if (fs.existsSync(VARIABLES_GRADLE)) {
   let vars = fs.readFileSync(VARIABLES_GRADLE, 'utf8');
+  vars = vars.replace(/minSdkVersion\s*=\s*\d+/, `minSdkVersion = ${minSdk}`);
   vars = vars.replace(/compileSdkVersion\s*=\s*\d+/, `compileSdkVersion = ${targetSdk}`);
   vars = vars.replace(/targetSdkVersion\s*=\s*\d+/, `targetSdkVersion = ${targetSdk}`);
   fs.writeFileSync(VARIABLES_GRADLE, vars, 'utf8');
-  console.log(`Updated variables.gradle: compileSdkVersion & targetSdkVersion = ${targetSdk}`);
+  console.log(`Updated variables.gradle: minSdkVersion = ${minSdk}, compileSdkVersion & targetSdkVersion = ${targetSdk}`);
 }
 
 // 2. Configure versionCode, versionName, and release signingConfigs in android/app/build.gradle
