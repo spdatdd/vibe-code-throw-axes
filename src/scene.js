@@ -6,7 +6,7 @@ import { setWeatherQuality, updateWeather, weatherGroup } from './weather.js';
 
 // ================= CẢNH 3D =================
 export const R = new THREE.WebGLRenderer({ antialias: true });
-R.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+R.setPixelRatio(Math.min(devicePixelRatio, 2));
 R.shadowMap.enabled = true;
 R.shadowMap.type = THREE.PCFShadowMap;
 document.body.prepend(R.domElement);
