@@ -46,7 +46,7 @@ export function syncPhysUI() {
   if ($('inerVal')) $('inerVal').textContent = state.phys.inertia.toFixed(2) + 'x';
 }
 
-export function show(title, text, btn, fn, btn2, fn2, devToggle = false, extraBtns = []) {
+export function show(title, text, btn, fn, btn2, fn2, devToggle = false, extraBtns = [], extraNodes = []) {
   ov.innerHTML = '';
   const h = document.createElement('h1');
   const p = document.createElement('p');
@@ -96,6 +96,7 @@ export function show(title, text, btn, fn, btn2, fn2, devToggle = false, extraBt
     };
     ov.append(bd);
   }
+  for (const nd of extraNodes) if (nd) ov.append(nd);
   ov.classList.remove('hide');
 }
 

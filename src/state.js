@@ -45,6 +45,7 @@ export const state = {
   showHitbox: false,
   devMode: false,
   phys: { grav: GRAV, drag: DRAG, inertia: 1 },
+  glare: 1, // hệ số độ chói (viền sáng ngược nắng), chỉnh qua thanh trong Settings
 
   photoMode: false,
   pmDrag: null,

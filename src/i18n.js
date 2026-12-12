@@ -34,6 +34,7 @@ const DICT = {
   gfx_low: 'Low',
   gfx_med: 'Medium',
   gfx_high: 'High',
+  glareLabel: '🔆 Glare: ',
   wt_auto: 'Auto',
   wt_clear: 'Clear',
   wt_rain: 'Rain',

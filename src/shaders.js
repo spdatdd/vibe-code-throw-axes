@@ -367,19 +367,26 @@ export function makeToonMaterial(colorOrOpts, emissiveHex = 0) {
   const opts = typeof colorOrOpts === 'object' && colorOrOpts !== null
     ? { ...colorOrOpts }
     : { color: colorOrOpts, emissive: emissiveHex };
+  // rimScale: hệ số nhân viền sáng ngược nắng (dùng cho mặt đất để bớt lóa chói)
+  const rimScale = typeof opts.rimScale === 'number' ? opts.rimScale : 1;
+  delete opts.rimScale;
   opts.gradientMap = getToonGradient();
   const mat = new THREE.MeshToonMaterial(opts);
+  // Khóa cache chương trình theo rimScale để mỗi material có giá trị viền riêng
+  mat.customProgramCacheKey = () => 'toon_rim_' + rimScale;
   mat.onBeforeCompile = shader => {
     shader.uniforms.uBotwSunColor = botwShaderUniforms.uBotwSunColor;
     shader.uniforms.uBotwShadowTint = botwShaderUniforms.uBotwShadowTint;
     shader.uniforms.uBotwRimStrength = botwShaderUniforms.uBotwRimStrength;
+    shader.uniforms.uBotwRimScale = { value: rimScale };
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform vec3 uBotwSunColor;
         uniform vec3 uBotwShadowTint;
-        uniform float uBotwRimStrength;`
+        uniform float uBotwRimStrength;
+        uniform float uBotwRimScale;`
       )
       .replace(
         '#include <fog_fragment>',
@@ -393,7 +400,7 @@ export function makeToonMaterial(colorOrOpts, emissiveHex = 0) {
           float ndv = clamp(dot(normalize(normal), viewDir), 0.0, 1.0);
           float rim = smoothstep(0.60, 0.72, 1.0 - ndv);
           float litBoost = smoothstep(0.12, 0.55, lum);
-          gl_FragColor.rgb += uBotwSunColor * (rim * uBotwRimStrength * (0.25 + 0.75 * litBoost));
+          gl_FragColor.rgb += uBotwSunColor * (rim * uBotwRimStrength * uBotwRimScale * (0.25 + 0.75 * litBoost));
         }
         #include <fog_fragment>`
       );

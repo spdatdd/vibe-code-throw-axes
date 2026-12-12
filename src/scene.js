@@ -53,7 +53,7 @@ export const M = (c, em = 0) => makeToonMaterial({ color: c, emissive: em, flatS
 
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(300, 300),
-  makeToonMaterial({ map: createGrassTexture() })
+  makeToonMaterial({ map: createGrassTexture(), rimScale: 0.2 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -61,7 +61,7 @@ scene.add(ground);
 
 const lane = new THREE.Mesh(
   new THREE.PlaneGeometry(5, 120),
-  makeToonMaterial({ map: createLaneTexture() })
+  makeToonMaterial({ map: createLaneTexture(), rimScale: 0.3 })
 );
 lane.rotation.x = -Math.PI / 2;
 lane.position.set(0, 0.01, -45);
@@ -275,7 +275,7 @@ export function updateAtmosphere(dt) {
   const boltBoost = w.lightning * 1.15;
   hemi.intensity = (0.35 + 0.65 * dayF) * lightDim + boltBoost * 0.65;
   sun.intensity = (0.15 + 0.75 * dayF) * (1 - w.rainF * 0.65 - w.fogF * 0.55 - w.snowF * 0.3) + boltBoost;
-  botwShaderUniforms.uBotwRimStrength.value = (0.10 + 0.20 * dayF) * lightDim + boltBoost * 0.15;
+  botwShaderUniforms.uBotwRimStrength.value = ((0.10 + 0.20 * dayF) * lightDim + boltBoost * 0.15) * state.glare;
   botwShaderUniforms.uBotwSunColor.value.setHex(sy >= 0 ? (dayF > 0.55 ? 0xfff5dc : 0xffb878) : 0x9ec4ff);
   terrainShaderUniforms.uWindAmp.value = 1 + w.rainF * 1.15 + w.snowF * 0.35;
   terrainShaderUniforms.uDayF.value = dayF;

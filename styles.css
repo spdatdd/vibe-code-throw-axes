@@ -242,6 +242,23 @@ canvas {
   white-space: pre-line;
 }
 
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #fff4dc;
+  font-weight: 800;
+  font-size: 14px;
+  text-shadow: 0 2px 0 #11131c;
+}
+
+.slider-row input[type="range"] {
+  width: min(300px, calc(100vw - 48px));
+  accent-color: #ffd36b;
+  cursor: pointer;
+}
+
 #ov > button {
   width: min(300px, calc(100vw - 48px));
   box-sizing: border-box;

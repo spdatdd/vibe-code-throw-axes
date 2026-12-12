@@ -10,7 +10,8 @@ import { autoFire, launch, stepAxe, stepChips } from './physics.js';
 import { refreshReadyAxe, shiftTrailPoint } from './render.js';
 
 const MAX_LEVEL = 10;
-const levelGoal = n => 100 + 50 * (n - 1);
+// Màn 1-4 tăng dần 100/150/200/250; từ màn 5 trở đi chỉ cần 250 điểm là qua màn.
+const levelGoal = n => (n >= 5 ? 250 : 100 + 50 * (n - 1));
 
 // ================= ĐIỀU KHIỂN MÀN CHƠI =================
 export function clearStuck() {
@@ -159,6 +160,21 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
   const gfxText = () => `${tr('gfxLabel')}${tr('gfx_' + gfxObj().k)}`;
   const followText = () => tr('followAxe') + (state.followCam ? tr('on') : tr('off'));
 
+  // Thanh tùy chỉnh độ chói (cường độ viền sáng ngược nắng của ánh nắng)
+  const glareRow = document.createElement('div');
+  glareRow.className = 'slider-row';
+  const glareTxt = document.createElement('span');
+  const syncGlareTxt = () => { glareTxt.textContent = tr('glareLabel') + state.glare.toFixed(2); };
+  syncGlareTxt();
+  const glareRng = document.createElement('input');
+  glareRng.type = 'range';
+  glareRng.min = '0';
+  glareRng.max = '2';
+  glareRng.step = '0.05';
+  glareRng.value = String(state.glare);
+  glareRng.oninput = e => { state.glare = +e.target.value; syncGlareTxt(); };
+  glareRow.append(glareTxt, glareRng);
+
   show(
     tr('settingsTitle'),
     '',
@@ -201,7 +217,8 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
           btn.textContent = gfxText();
         }
       }
-    ]
+    ],
+    [glareRow]
   );
 }
 
