@@ -8,7 +8,7 @@ import { scene } from './scene.js';
 import { createToonRingMaterial, makeToonMaterial } from './shaders.js';
 import { makeAxe, getAxeShape, ENV_COLLIDERS, T, TR } from './assets.js';
 import { pop, updHUD } from './hud.js';
-import { EL_PULL, FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
+import { EL_DEFAULT, EL_PULL, FLIGHT_H, elPitch, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
 import { startRec, pushRecFrame, setLastStuck, stopReplay } from './replay.js';
 import { clearTrail, pushTrailPoint, setReadyVisible } from './render.js';
 import { arcadeHits, arcadeOnLaunch, pickBotTarget, predictTargetPos } from './arcade.js';
@@ -107,14 +107,14 @@ function autoFireArcade() {
     const pTry = 0.3 + (0.7 * i) / 14;
     const spTry = (10 + pTry * 18) / Math.sqrt(effMass);
     let tFly = Math.max(0.2, (ORIGIN.z - tgt.z) / spTry);
-    let yaw = 0, el = 0.35, err = Infinity, aim = null;
+    let yaw = 0, el = EL_DEFAULT, err = Infinity, aim = null;
     for (let pass = 0; pass < 3; pass++) {
       aim = predictTargetPos(tgt, 0.72 + tFly / slow);
       yaw = Math.max(-0.45, Math.min(0.45, Math.atan2(aim.x - ORIGIN.x, ORIGIN.z - aim.z)));
       let lo = 0, hi = 1;
       for (let it = 0; it < 14; it++) {
         const mid = (lo + hi) * 0.5;
-        const pit = 0.05 + mid * 0.65;
+        const pit = elPitch(mid);
         const pos = ORIGIN.clone();
         const vel = new THREE.Vector3(
           spTry * Math.cos(pit) * Math.sin(yaw),
@@ -142,7 +142,7 @@ function autoFireArcade() {
     if (err < 0.25 && (!best || score < best.score)) best = { p: pTry, yaw, el, score };
   }
   if (!best) return;
-  startThrow(-best.yaw / 0.45 * MAX_PULL, (best.el - 0.35) * EL_PULL, best.p);
+  startThrow(-best.yaw / 0.45 * MAX_PULL, (best.el - EL_DEFAULT) * EL_PULL, best.p);
 }
 
 export function autoFire() {
@@ -213,16 +213,16 @@ export function autoFire() {
     let tFlyEst = Math.max(0.2, (dist - cfg.tipZ) / spTry);
     let yaw = 0;
     let lo = 0;
-    let hi = 0.95;
+    let hi = 1;
     let reached = false;
     for (let pass = 0; pass < 2; pass++) {
       const { tx, ty } = predTarget(tFlyEst);
       yaw = Math.max(-0.45, Math.min(0.45, Math.atan2(tx - ORIGIN.x, dist - cfg.tipZ)));
       lo = 0;
-      hi = 0.95;
+      hi = 1;
       for (let it = 0; it < 12; it++) {
         const mid = (lo + hi) * 0.5;
-        const pit = 0.05 + mid * 0.65;
+        const pit = elPitch(mid);
         const pos = ORIGIN.clone();
         const vel = new THREE.Vector3(
           spTry * Math.cos(pit) * Math.sin(yaw),
@@ -242,7 +242,7 @@ export function autoFire() {
       }
     }
     const el = (lo + hi) * 0.5;
-    const pitEst = 0.05 + el * 0.65;
+    const pitEst = elPitch(el);
     const spin = -(4.0 + pTry * 13.5) * (0.85 + pitEst * 0.55) / Math.pow(effMass, 0.35);
     const thHit = 0.9 + spin * tFlyEst;
     const angScore = cfg.key === 'axe_double'
@@ -261,7 +261,7 @@ export function autoFire() {
   }
 
   const dx = -best.yaw / 0.45 * MAX_PULL;
-  const dy = (best.el - 0.35) * EL_PULL;
+  const dy = (best.el - EL_DEFAULT) * EL_PULL;
   startThrow(dx, dy, best.p);
 }
 

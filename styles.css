@@ -180,20 +180,6 @@ canvas {
 
 #elv i { background: linear-gradient(180deg, #7be0ff, #2ca3eb); }
 
-/* Vạch mốc độ cao mặc định (35% — khi chưa kéo lên/xuống), khớp với 0.35 trong aimVec */
-#elv::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 35%;
-  height: 2px;
-  background: #fff;
-  box-shadow: 0 0 0 1px #11131c;
-  z-index: 1;
-  pointer-events: none;
-}
-
 /* Arcade: vạch ngưỡng siêu lực (85%) trên thanh lực */
 body.arcade-on #pow::after {
   content: '';
