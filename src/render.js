@@ -8,9 +8,9 @@ function powColor(p) {
 }
 import { tr } from './i18n.js';
 import { R, scene, cam } from './scene.js';
-import { makeAxe, T } from './assets.js';
+import { getAxeShape, makeAxe, T, TR } from './assets.js';
 import { canAim } from './hud.js';
-import { aimVec, tipOf } from './aim.js';
+import { FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
 import { getReplayState } from './replay.js';
 import { createAimDotMaterial, createAimMarkerMaterial, createTrailMaterial } from './shaders.js';
 
@@ -58,7 +58,7 @@ const TRAIL_PALETTES = {
 };
 
 const MAX_AIM_DOTS = 40;
-const MAX_SIM_STEPS = 280;
+const MAX_SIM_STEPS = 1200; // ~6.7 giây bay ở FLIGHT_H
 const AIM_PREVIEW_RATIO = 0.80;
 const aimDotPos = new Float32Array(MAX_AIM_DOTS * 4 * 3);
 const aimDotMeta = new Float32Array(MAX_AIM_DOTS * 4 * 3);
@@ -109,6 +109,40 @@ function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
+const _aimFlight = { p: new THREE.Vector3(), v: new THREE.Vector3(), th: 0, sp: 0, roll: 0, rollSp: 0 };
+const MAX_SHAPE_PTS = 32;
+let _aimPts = new Float32Array(MAX_SHAPE_PTS * 3);
+let _aimPrev = new Float32Array(MAX_SHAPE_PTS * 3);
+
+/** Đặt các điểm hình rìu vào không gian thế giới, cùng phép biến đổi với stepAxe. Trả về y thấp nhất. */
+function aimShapePts(s, shape, out) {
+  const cTh = Math.cos(s.th), sTh = Math.sin(s.th);
+  const cRl = Math.cos(s.roll), sRl = Math.sin(s.roll);
+  const psi = Math.atan2(-s.v.x, -s.v.z);
+  const cPsi = Math.cos(psi), sPsi = Math.sin(psi);
+  let minY = s.p.y;
+  for (let i = 0; i < shape.length; i++) {
+    const pt = shape[i];
+    const y1 = pt.y * cTh - pt.z * sTh;
+    const z1 = pt.y * sTh + pt.z * cTh;
+    const x2 = pt.x * cRl - y1 * sRl;
+    const y2 = pt.x * sRl + y1 * cRl;
+    const wy = s.p.y + y2;
+    out[i * 3] = s.p.x + x2 * cPsi + z1 * sPsi;
+    out[i * 3 + 1] = wy;
+    out[i * 3 + 2] = s.p.z - x2 * sPsi + z1 * cPsi;
+    if (wy < minY) minY = wy;
+  }
+  return minY;
+}
+
+/** Góc lưỡi rìu khi chạm bia có đủ để cắm vào không (giống điều kiện okAng trong stepAxe). */
+function aimStickAngle(typeKey, th) {
+  if (typeKey === 'axe_double') return Math.abs(Math.sin(th)) > 0.12 || Math.cos(th) > -0.25;
+  if (typeKey === 'axe_tomahawk') return Math.cos(th + 0.35) > -0.40;
+  return Math.cos(th) > -0.60;
+}
+
 function hideAimDots() {
   if (aimDotsMesh.visible) {
     aimDotsMesh.visible = false;
@@ -121,125 +155,126 @@ function updateAimDots(a, effMass, cfg) {
   const arcade = state.gameMode === 'arcade';
   const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
-  // Arcade: mô phỏng đủ tới bia (bia xa >16m) để vòng điểm rơi hiện trên bia
+  // Chấm chỉ vẽ tới 80% quãng đường (Arcade: tới bia xa nhất); vẫn mô phỏng tiếp để tìm điểm chạm
   const stopZ = arcade ? hitZ : ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
-  const targetCheckZ = hitZ + (cfg ? cfg.tipZ * 0.5 : 0.22);
-  const groundY = 0.04;
-  const h = 0.01;
-  const dragK = 1 - (state.phys.drag / effMass) * h;
+  const groundY = 0.05; // giống ngưỡng chạm đất trong stepAxe
+  const typeKey = cfg ? cfg.key : 'axe';
+  const shape = getAxeShape(typeKey);
+  const nPts = Math.min(shape.length, MAX_SHAPE_PTS);
+  const grav = state.phys.grav;
+  const drag = state.phys.drag;
+  const cR = Math.cos(TR.rotation.z), sR = Math.sin(TR.rotation.z);
 
-  const p = _aimPos.copy(ORIGIN);
-  const v = _aimVel.copy(a.v);
-  simX[0] = p.x;
-  simY[0] = p.y;
-  simZ[0] = p.z;
+  // Mô phỏng giống hệt rìu thật: cùng bước FLIGHT_H, cùng xoay/nghiêng, va chạm theo từng điểm hình rìu
+  const s = _aimFlight;
+  s.p.copy(ORIGIN);
+  s.v.copy(a.v);
+  s.th = 0.9;
+  s.sp = launchSpin(a, effMass);
+  s.roll = -a.yaw * 0.18;
+  s.rollSp = (-a.yaw * 0.35) / effMass;
+  simX[0] = s.p.x;
+  simY[0] = s.p.y;
+  simZ[0] = s.p.z;
   simS[0] = 0;
 
   let simCount = 1;
+  let recording = true;
   let landKind = null;
   let landX = 0, landY = 0, landZ = 0;
-  let lastPx = p.x, lastPy = p.y, lastPz = p.z;
+  let minY = aimShapePts(s, shape, _aimPts);
 
-  for (let i = 0; i < MAX_SIM_STEPS; i++) {
-    const px = p.x, py = p.y, pz = p.z;
-    lastPx = px; lastPy = py; lastPz = pz;
-    v.y -= state.phys.grav * h;
-    v.multiplyScalar(dragK);
-    p.addScaledVector(v, h);
+  for (let i = 0; i < MAX_SIM_STEPS && !landKind; i++) {
+    const px = s.p.x, py = s.p.y, pz = s.p.z;
+    const prevMinY = minY;
+    const tmp = _aimPrev; _aimPrev = _aimPts; _aimPts = tmp;
+    flightStep(s, FLIGHT_H, grav, drag, effMass);
+    s.roll += s.rollSp * FLIGHT_H * 0.25;
+    minY = aimShapePts(s, shape, _aimPts);
 
-    let nx = p.x, ny = p.y, nz = p.z;
-    let done = false;
-    let f = 1;
-    let fGround = 2;
-    let fStop = 2;
-    if (ny <= groundY && py > groundY) {
-      fGround = (py - groundY) / (py - ny);
-      f = Math.min(f, fGround);
-      done = true;
-    }
-    if (nz <= stopZ && pz > stopZ) {
-      fStop = (pz - stopZ) / (pz - nz);
-      f = Math.min(f, fStop);
-      done = true;
-    }
+    // f: vị trí trên bước này (0..1) nơi rìu chạm bia hoặc đất
+    let f = 2;
     if (arcade) {
-      const ah = arcadeAimHit(px, py, pz, nx, ny, nz);
-      if (ah && ah.f <= f) {
-        f = ah.f;
-        done = true;
-        landKind = ah.bull ? 'bull' : 'target';
-        landX = ah.x;
-        landY = ah.y;
-        landZ = ah.z;
-        fGround = fStop = 2;
+      // Arcade: bất kỳ điểm nào của rìu quét qua mặt bia đều làm bia vỡ
+      let best = null;
+      for (let k = 0; k < nPts; k++) {
+        const o = k * 3;
+        const ah = arcadeAimHit(_aimPrev[o], _aimPrev[o + 1], _aimPrev[o + 2], _aimPts[o], _aimPts[o + 1], _aimPts[o + 2]);
+        if (ah && (!best || ah.f < best.f)) best = ah;
       }
-    }
-    if (done) {
-      nx = px + (nx - px) * f;
-      ny = py + (ny - py) * f;
-      nz = pz + (nz - pz) * f;
-      if (fGround <= fStop && fGround <= 1) {
-        landKind = 'ground';
-        landX = nx;
-        landY = groundY + 0.01;
-        landZ = nz;
+      if (best) {
+        f = best.f;
+        landKind = best.bull ? 'bull' : 'target';
+        landX = best.x; landY = best.y; landZ = best.z;
       }
-    }
-
-    simX[simCount] = nx;
-    simY[simCount] = ny;
-    simZ[simCount] = nz;
-    simS[simCount] = simS[simCount - 1] + Math.hypot(nx - px, ny - py, nz - pz);
-    simCount++;
-    if (done) break;
-  }
-
-  // Tiếp tục mô phỏng qua đoạn 80% để tìm vị trí rơi/chạm thực tế trên mặt bia hoặc mặt đất
-  if (!landKind) {
-    if (p.y <= groundY && lastPy > groundY) {
-      const f = (lastPy - groundY) / (lastPy - p.y);
-      landKind = 'ground';
-      landX = lastPx + (p.x - lastPx) * f;
-      landY = groundY + 0.01;
-      landZ = lastPz + (p.z - lastPz) * f;
     } else {
-      for (let i = 0; i < 380; i++) {
-        const px = p.x, py = p.y, pz = p.z;
-        v.y -= state.phys.grav * h;
-        v.multiplyScalar(dragK);
-        p.addScaledVector(v, h);
-
-        if (arcade) {
-          const ah = arcadeAimHit(px, py, pz, p.x, p.y, p.z);
-          if (ah) {
-            landKind = ah.bull ? 'bull' : 'target';
-            landX = ah.x;
-            landY = ah.y;
-            landZ = ah.z;
-            break;
-          }
-        } else if (pz > targetCheckZ && p.z <= targetCheckZ) {
-          const f = (pz - targetCheckZ) / (pz - p.z);
-          const hx = px + (p.x - px) * f;
-          const hy = py + (p.y - py) * f;
-          const dT = Math.hypot(hx - T.position.x, hy - T.position.y);
-          if (dT <= TR_R) {
-            landKind = dT <= 0.17 ? 'bull' : 'target';
-            landX = hx;
-            landY = hy;
-            landZ = hitZ + 0.04;
-            break;
-          }
-        }
-        if (py > groundY && p.y <= groundY) {
-          const f = (py - groundY) / (py - p.y);
-          landKind = 'ground';
-          landX = px + (p.x - px) * f;
-          landY = groundY + 0.01;
-          landZ = pz + (p.z - pz) * f;
-          break;
-        }
+      // Classic: như stepAxe — lấy trung bình các điểm lưỡi cắm sâu nhất, chiếu ngược về mặt bia
+      let minBladeZ = Infinity, body = false;
+      for (let k = 0; k < nPts; k++) {
+        const o = k * 3;
+        const wz = _aimPts[o + 2];
+        if (wz > hitZ || wz < hitZ - 0.45) continue;
+        if (Math.hypot(_aimPts[o] - T.position.x, _aimPts[o + 1] - T.position.y) > TR_R) continue;
+        if (shape[k].blade) { if (wz < minBladeZ) minBladeZ = wz; } else body = true;
       }
+      if (minBladeZ < Infinity || body) {
+        f = 1;
+        let hx = 0, hy = 0, hz = 0;
+        if (minBladeZ < Infinity) {
+          let cnt = 0;
+          for (let k = 0; k < nPts; k++) {
+            const o = k * 3;
+            const wz = _aimPts[o + 2];
+            if (!shape[k].blade || wz > hitZ || wz > minBladeZ + 0.025) continue;
+            if (Math.hypot(_aimPts[o] - T.position.x, _aimPts[o + 1] - T.position.y) > TR_R) continue;
+            hx += _aimPts[o]; hy += _aimPts[o + 1]; hz += _aimPts[o + 2]; cnt++;
+          }
+          hx /= cnt; hy /= cnt; hz /= cnt;
+          if (s.v.z < -0.1 && hz < hitZ) {
+            const tBack = (hitZ - hz) / s.v.z;
+            hx += s.v.x * tBack;
+            hy += s.v.y * tBack;
+          }
+        } else {
+          hx = s.p.x; hy = s.p.y;
+        }
+        if (minBladeZ < Infinity && aimStickAngle(typeKey, s.th)) {
+          const dT = Math.hypot(hx - T.position.x, hy - T.position.y);
+          landKind = dT <= 0.17 ? 'bull' : 'target';
+        } else {
+          landKind = 'bounce'; // cán chạm bia hoặc sai góc: rìu bị dội ra
+        }
+        // Bia có thể nghiêng/xoay: giữ điểm trong mặt bia như stick()
+        const lx = (hx - T.position.x) * cR + (hy - T.position.y) * sR;
+        const ly = -(hx - T.position.x) * sR + (hy - T.position.y) * cR;
+        landX = T.position.x + lx * cR - ly * sR;
+        landY = T.position.y + lx * sR + ly * cR;
+        landZ = hitZ + 0.04;
+      }
+    }
+    // Chạm đất: bất kỳ điểm nào của rìu (lưỡi, cán, đuôi cán) xuống tới mặt đất
+    if (!landKind && prevMinY >= groundY && minY < groundY) {
+      f = (prevMinY - groundY) / (prevMinY - minY);
+      landKind = 'ground';
+      let lowK = 0;
+      for (let k = 1; k < nPts; k++) if (_aimPts[k * 3 + 1] < _aimPts[lowK * 3 + 1]) lowK = k;
+      landX = _aimPts[lowK * 3];
+      landY = groundY + 0.01;
+      landZ = _aimPts[lowK * 3 + 2];
+    }
+
+    if (recording) {
+      if (pz > stopZ && s.p.z <= stopZ) f = Math.min(f, (pz - stopZ) / (pz - s.p.z));
+      const k = Math.min(1, f);
+      const nx = px + (s.p.x - px) * k;
+      const ny = py + (s.p.y - py) * k;
+      const nz = pz + (s.p.z - pz) * k;
+      simX[simCount] = nx;
+      simY[simCount] = ny;
+      simZ[simCount] = nz;
+      simS[simCount] = simS[simCount - 1] + Math.hypot(nx - px, ny - py, nz - pz);
+      simCount++;
+      if (f <= 1) recording = false;
     }
   }
 
@@ -318,6 +353,14 @@ function updateAimDots(a, effMass, cfg) {
     aimMarkerMat.uniforms.uColor.value.setHex(landKind === 'bull' ? 0xffd23f : 0x4ade80);
     aimMarkerMat.uniforms.uTime.value = state.time;
     aimMarkerMesh.visible = true;
+  } else if (landKind === 'bounce') {
+    // Chạm bia nhưng không cắm được (cán hoặc sai góc)
+    aimMarkerMesh.position.set(landX, landY, landZ);
+    aimMarkerMesh.rotation.set(0, 0, 0);
+    aimMarkerMesh.scale.setScalar(0.26);
+    aimMarkerMat.uniforms.uColor.value.setHex(0xff6b4a);
+    aimMarkerMat.uniforms.uTime.value = state.time;
+    aimMarkerMesh.visible = true;
   } else if (landKind === 'ground') {
     aimMarkerMesh.position.set(landX, landY, landZ);
     aimMarkerMesh.rotation.set(-Math.PI / 2, 0, 0);
@@ -340,18 +383,11 @@ const spinInfo = $('spinInfo');
 function predictTurns(a, cfg) {
   const effMass = cfg.mass * state.phys.inertia;
   const hitZ = state.tg.z + state.targetFrontZ + cfg.tipZ;
-  const p = ORIGIN.clone();
-  const v = a.v.clone();
-  let sp = -(4.0 + a.p * 13.5) * (0.85 + a.pit * 0.55) / Math.pow(effMass, 0.35);
-  let th = 0.9;
-  const h = 0.02;
-  for (let i = 0; i < 160 && p.z > hitZ && p.y > 0; i++) {
-    v.y -= state.phys.grav * h;
-    v.multiplyScalar(1 - (state.phys.drag / effMass) * h);
-    p.addScaledVector(v, h);
-    sp -= (state.phys.grav * 0.35 * Math.cos(th) + Math.max(0, -v.y) * 0.12) * h / effMass;
-    th += sp * h;
+  const s = { p: ORIGIN.clone(), v: a.v.clone(), th: 0.9, sp: launchSpin(a, effMass) };
+  for (let i = 0; i < MAX_SIM_STEPS && s.p.z > hitZ && s.p.y > 0; i++) {
+    flightStep(s, FLIGHT_H, state.phys.grav, state.phys.drag, effMass);
   }
+  const th = s.th, p = s.p;
   return {
     turns: Math.abs(th - 0.9) / (Math.PI * 2),
     reached: p.z <= hitZ && p.y > 0.3
@@ -473,8 +509,6 @@ function updateTrailMesh() {
 const _pmFwd = new THREE.Vector3();
 const _pmRgt = new THREE.Vector3();
 const _pmEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-const _aimPos = new THREE.Vector3();
-const _aimVel = new THREE.Vector3();
 
 function animHand() {
   const k = 1 - Math.exp(-state.fdt * 14);

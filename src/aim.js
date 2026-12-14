@@ -35,3 +35,21 @@ export function tipOf(a, ty = a.tipY, tz = a.tipZ) {
     a.p.z + lz * Math.cos(psi)
   );
 }
+
+/** Bước tích phân cố định dùng chung cho rìu đang bay và vệt ngắm (180 bước/giây). */
+export const FLIGHT_H = 1 / 180;
+
+/** Tốc độ xoay ban đầu của rìu khi rời tay (rad/s). */
+export function launchSpin(a, mass) {
+  return -(4.0 + a.p * 13.5) * (0.85 + a.pit * 0.55) / Math.pow(mass, 0.35);
+}
+
+/** Một bước bay: trọng lực, lực cản, mô-men xoay. s cần có p, v, th, sp. */
+export function flightStep(s, h, grav, drag, mass) {
+  s.v.y -= grav * h;
+  s.v.multiplyScalar(1 - (drag / mass) * h);
+  s.p.addScaledVector(s.v, h);
+  // Trọng lực tác động lên trọng tâm lệch ở đầu rìu + lực cản khí động tạo mô-men xoắn tăng tốc xoay
+  s.sp -= (grav * 0.35 * Math.cos(s.th) + Math.max(0, -s.v.y) * 0.12) * h / mass;
+  s.th += s.sp * h;
+}

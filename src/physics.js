@@ -8,7 +8,7 @@ import { scene } from './scene.js';
 import { createToonRingMaterial, makeToonMaterial } from './shaders.js';
 import { makeAxe, getAxeShape, ENV_COLLIDERS, T, TR } from './assets.js';
 import { pop, updHUD } from './hud.js';
-import { aimVec, tipOf } from './aim.js';
+import { FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
 import { startRec, pushRecFrame, setLastStuck, stopReplay } from './replay.js';
 import { clearTrail, pushTrailPoint, setReadyVisible } from './render.js';
 import { arcadeHits, arcadeOnLaunch, pickBotTarget, predictTargetPos } from './arcade.js';
@@ -61,7 +61,8 @@ export function launch(dx, dy, hold, typeKey) {
     p: ORIGIN.clone(),
     v: a.v,
     th: 0.9,
-    sp: -(4.0 + a.p * 13.5) * (0.85 + a.pit * 0.55) / Math.pow(effMass, 0.35),
+    sp: launchSpin(a, effMass),
+    acc: 0,
     roll: -a.yaw * 0.18,
     rollSp: (-a.yaw * 0.35) / effMass,
     yawAng: Math.atan2(-a.v.x, -a.v.z),
@@ -514,8 +515,12 @@ function collideEnv(a, minX, maxX, minY, maxY, minZ, maxZ) {
 export function stepAxe(dt) {
   const a = state.cur;
   const shape = getAxeShape(a.typeKey);
-  for (let k = 0; k < 3 && state.cur; k++) {
-    const h = dt / 3;
+  // Bước cố định FLIGHT_H (giống vệt ngắm) để quỹ đạo không phụ thuộc FPS
+  a.acc = (a.acc || 0) + dt;
+  const steps = Math.min(12, Math.floor(a.acc / FLIGHT_H));
+  a.acc = steps === 12 ? 0 : a.acc - steps * FLIGHT_H;
+  for (let k = 0; k < steps && state.cur; k++) {
+    const h = FLIGHT_H;
     if (a.mode === 'dead') {
       a.life -= h;
       if (a.life <= 0) {
@@ -625,12 +630,7 @@ export function stepAxe(dt) {
     }
 
     const mCur = a.mass || 1;
-    a.v.y -= state.phys.grav * h;
-    a.v.multiplyScalar(1 - (state.phys.drag / mCur) * h);
-    a.p.addScaledVector(a.v, h);
-    // Trọng lực tác động lên trọng tâm lệch ở đầu rìu + lực cản khí động tạo mô-men xoắn tăng tốc xoay
-    a.sp -= (state.phys.grav * 0.35 * Math.cos(a.th) + Math.max(0, -a.v.y) * 0.12) * h / mCur;
-    a.th += a.sp * h;
+    flightStep(a, h, state.phys.grav, state.phys.drag, mCur);
     if (a.mode === 'fly') state.lastSpin = (Math.abs(a.th - 0.9) / (Math.PI * 2)).toFixed(2);
     if (a.mode === 'fall') {
       a.roll += a.rollSp * h;
