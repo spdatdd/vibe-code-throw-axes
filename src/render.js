@@ -351,11 +351,9 @@ function updateAimDots(a, effMass, cfg) {
   aimDotGeo.setDrawRange(0, dotCount * 6);
   aimDotsMesh.visible = true;
 
-  // Màu chấm báo trước kết quả: xanh trúng, vàng hồng tâm (Arcade), đỏ trượt / dội ra
+  // Màu vòng đánh dấu báo trước kết quả: xanh trúng, vàng hồng tâm (Arcade), đỏ trượt / dội ra
   const hitTarget = landKind === 'target' || landKind === 'bull';
   const outCol = landKind === 'bull' && arcade ? 0xffd23f : hitTarget ? 0x4ade80 : 0xff6b4a;
-  aimDotsMesh.material.uniforms.uOutcome.value.setHex(outCol);
-  aimDotsMesh.material.uniforms.uOutcomeAmt.value = 1;
 
   // Cập nhật vòng tâm 3D tại điểm rơi/chạm dự đoán
   aimMarkerMat.uniforms.uTime.value = state.time;

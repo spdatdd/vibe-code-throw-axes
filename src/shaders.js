@@ -173,11 +173,7 @@ export function createTrailMaterial() {
 /** Tạo ShaderMaterial cho các chấm quỹ đạo dự đoán kiểu truyện tranh (billboard tròn, viền mực đen, cel-shaded, mờ dần). */
 export function createAimDotMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      // Màu báo kết quả (xanh trúng / vàng hồng tâm / đỏ trượt), uOutcomeAmt = 0 thì giữ màu gốc
-      uOutcome: { value: new THREE.Color(0x4ade80) },
-      uOutcomeAmt: { value: 0 }
-    },
+    uniforms: {},
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -199,8 +195,6 @@ export function createAimDotMaterial() {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uOutcome;
-      uniform float uOutcomeAmt;
       varying vec2 vCorner;
       varying float vAlpha;
       varying float vProgress;
@@ -214,9 +208,6 @@ export function createAimDotMaterial() {
 
         // Lõi cel-shaded chuyển sắc nhẹ từ trắng kem -> xanh sáng theo chiều dài quỹ đạo
         vec3 baseCol = mix(vec3(1.0, 0.99, 0.92), vec3(0.76, 0.93, 1.0), vProgress);
-        // Nhuộm dần sang màu kết quả về phía cuối vệt
-        float tint = smoothstep(0.1, 0.75, vProgress) * 0.85 * uOutcomeAmt;
-        baseCol = mix(baseCol, uOutcome, tint);
         float shade = step(0.16, vCorner.x * 0.65 - vCorner.y * 0.75);
         vec3 bodyCol = mix(baseCol, baseCol * vec3(0.80, 0.88, 0.97), shade * 0.55);
 
