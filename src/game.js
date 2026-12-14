@@ -164,7 +164,7 @@ export function showMenu() {
     () => { state.gameMode = 'challenge'; state.score = 0; startLevel(1); },
     tr('practiceBtn'),
     () => showLevelSelect(showMenu),
-    true,
+    false,
     [{ text: tr('arcadeBtn'), bg: '#be123c', fn: startArcade }, ...extra]
   );
 }
@@ -200,7 +200,7 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
     onBack,
     null,
     null,
-    false,
+    true, // nút Developer Mode nằm trong Settings
     [
       {
         text: wtText(),
@@ -276,7 +276,7 @@ export function togglePause() {
       () => { state.phase = 'play'; ov.classList.add('hide'); },
       tr('restart'),
       restartCurrentMode,
-      true,
+      false,
       extra
     );
   } else if (state.phase === 'pause') {

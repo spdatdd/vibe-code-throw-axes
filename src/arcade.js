@@ -99,13 +99,12 @@ function overlapsEnv(x, y, z, r) {
   return false;
 }
 
+// Bia arcade đứng yên: không sinh loại 'moving' (bia chạy ngang)
 function pickKind() {
-  const el = state.arcade.elapsed;
   const goldAlive = targets.some(t => t.kind === 'gold');
   const roll = Math.random();
   if (!goldAlive && roll < 0.1) return 'gold';
-  if (roll < 0.1 + Math.min(0.35, 0.12 + el * 0.005)) return 'moving';
-  if (roll < 0.55) return 'small';
+  if (roll < 0.5) return 'small';
   return 'normal';
 }
 
@@ -237,7 +236,7 @@ export function predictTargetPos(t, ahead) {
   }
   return {
     x: t.baseX,
-    y: t.kind === 'gold' ? t.baseY + Math.sin(tt * 2.4) * 0.12 : t.baseY,
+    y: t.baseY,
     z: t.z
   };
 }
@@ -384,8 +383,6 @@ export function updateArcade(dt) {
     if (t.amp) {
       t.g.position.x = t.baseX + Math.sin(t.t * t.spd + t.ph) * t.amp;
       t.g.position.y = t.baseY + Math.sin(t.t * 1.7 + t.ph) * 0.18;
-    } else if (t.kind === 'gold') {
-      t.g.position.y = t.baseY + Math.sin(t.t * 2.4) * 0.12;
     }
     if (t.kind === 'gold') {
       t.face.rotation.z += dt * 2.5;
