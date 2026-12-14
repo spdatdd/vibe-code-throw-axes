@@ -74,7 +74,8 @@ export function launch(dx, dy, hold, typeKey) {
     tipY: cfg.tipY,
     pz: ORIGIN.z - cfg.tipZ,
     typeKey,
-    mass: effMass
+    mass: effMass,
+    power: a.p // lực ném 0..1 — Arcade dùng để quyết định bia vỡ hay rìu bật ra
   };
 
   state.followPos.copy(new THREE.Vector3(0, 1.6, 0));
@@ -102,7 +103,7 @@ function autoFireArcade() {
   let best = null;
 
   for (let i = 0; i <= 14; i++) {
-    const pTry = 0.3 + (0.7 * i) / 14;
+    const pTry = 0.42 + (0.58 * i) / 14; // luôn đủ lực phá bia (>= BREAK_POWER)
     const spTry = (10 + pTry * 18) / Math.sqrt(effMass);
     let tFly = Math.max(0.2, (ORIGIN.z - tgt.z) / spTry);
     let yaw = 0, el = 0.35, err = Infinity, aim = null;
@@ -713,9 +714,14 @@ export function stepAxe(dt) {
     }
 
     if (state.gameMode === 'arcade' && (a.mode === 'fly' || a.mode === 'fall')) {
-      arcadeHits(a, a.arcPts, a.arcHasPrev ? a.arcPrev : null, shape.length);
+      const res = arcadeHits(a, a.arcPts, a.arcHasPrev ? a.arcPrev : null, shape.length);
       a.arcPrev.set(a.arcPts);
       a.arcHasPrev = true;
+      // Ném thiếu lực: rìu dội ngược khỏi mặt bia, bia không vỡ
+      if (res === 'weak' && a.mode === 'fly') {
+        bounce(a, a.p, false, 'stand', 0, 1);
+        continue;
+      }
     }
 
     if (bladeHits.length) {
