@@ -21,7 +21,7 @@ const standMat = makeToonMaterial(0x4a2c17);
 const splinterMat = makeToonMaterial(0xc28f5c);
 
 // Bia gỗ dày, mặt bia vẽ vòng tròn bằng canvas; mảnh vỡ cắt từ chính tấm bia nên texture khớp liền.
-const TGT_DEPTH = 0.12;
+const TGT_DEPTH = 0.16;
 export const SUPER_POWER = 0.85; // từ ngưỡng này: siêu lực, vỡ tung & điểm x1.5
 const MIN_DIST = 16; // bia Arcade luôn xa hơn 16m
 const MAX_DIST = 22;
@@ -34,10 +34,10 @@ const GOLD_FACE = { wood: '#e3a63c', rim: '#6b3d0c', black: '#8a520e', cream: '#
 
 // Loại bia: bán kính, điểm gốc, bảng màu mặt, màu gỗ cạnh
 const KINDS = {
-  normal: { r: 0.65, pts: 50, face: WOOD_FACE, side: 0xb57a45 },
-  small: { r: 0.45, pts: 100, face: WOOD_FACE, side: 0xb57a45 },
-  moving: { r: 0.6, pts: 80, face: WOOD_FACE, side: 0xb57a45 },
-  gold: { r: 0.5, pts: 150, face: GOLD_FACE, side: 0xd9962f, emissive: 0x3a1d00 }
+  normal: { r: 1.3, pts: 50, face: WOOD_FACE, side: 0xb57a45 },
+  small: { r: 0.9, pts: 100, face: WOOD_FACE, side: 0xb57a45 },
+  moving: { r: 1.2, pts: 80, face: WOOD_FACE, side: 0xb57a45 },
+  gold: { r: 1.0, pts: 150, face: GOLD_FACE, side: 0xd9962f, emissive: 0x3a1d00 }
 };
 
 function makeFaceTexture(cfg) {
