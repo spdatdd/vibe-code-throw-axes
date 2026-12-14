@@ -158,6 +158,12 @@ function hideAimDots() {
 }
 
 function updateAimDots(a, effMass, cfg) {
+  // Độ khó áp dụng cho mọi chế độ: khó ẩn hết, trung bình ẩn điểm rơi
+  const diff = state.difficulty;
+  if (diff === 'hard') {
+    hideAimDots();
+    return;
+  }
   const arcade = state.gameMode === 'arcade';
   const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
@@ -357,7 +363,9 @@ function updateAimDots(a, effMass, cfg) {
 
   // Cập nhật vòng tâm 3D tại điểm rơi/chạm dự đoán
   aimMarkerMat.uniforms.uTime.value = state.time;
-  if (hitTarget || landKind === 'bounce') {
+  if (diff === 'medium') {
+    aimMarkerMesh.visible = false;
+  } else if (hitTarget || landKind === 'bounce') {
     if (arcade) {
       aimMarkerMesh.position.set(landX, landY, landZ);
       aimMarkerMesh.scale.setScalar(landKind === 'bull' ? 0.23 : 0.26);

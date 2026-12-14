@@ -1,12 +1,23 @@
 import { CAM_Y, DRAG, GRAV } from './constants.js';
 
-let initialBest = 0;
 let initialGfx = 1;
+let initialDiff = 'easy';
+// Kỷ lục Challenge tách theo độ khó; mức Dễ giữ khoá cũ để không mất kỷ lục đã có
+const bestKey = d => (d === 'easy' ? 'axeBest3d' : 'axeBest3d_' + d);
+function loadBest(d) {
+  try {
+    return +localStorage.getItem(bestKey(d)) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
 try {
-  initialBest = +localStorage.getItem('axeBest3d') || 0;
   const savedGfx = localStorage.getItem('axeGfx3d');
+  const savedDiff = localStorage.getItem('axeDiff3d');
+  if (savedDiff === 'easy' || savedDiff === 'medium' || savedDiff === 'hard') initialDiff = savedDiff;
   if (savedGfx === '0' || savedGfx === '1' || savedGfx === '2') initialGfx = +savedGfx;
 } catch (e) {}
+const initialBest = loadBest(initialDiff);
 
 /** Trạng thái dùng chung giữa các module. */
 export const state = {
@@ -15,6 +26,8 @@ export const state = {
   gameMode: 'challenge',
   arcade: null, // trạng thái chế độ Arcade (đồng hồ, số bia vỡ, kỷ lục)
   challengeValid: true,
+  // Độ khó (mọi chế độ): easy = vệt ngắm + điểm rơi, medium = ẩn điểm rơi, hard = ẩn cả hai
+  difficulty: initialDiff,
   lvl: 1,
   score: 0,
   lvlScore: 0,
@@ -78,7 +91,18 @@ export function addScore(n) {
   if (state.gameMode === 'challenge' && state.challengeValid && !state.autoThrow && state.score > state.best) {
     state.best = state.score;
     try {
-      localStorage.setItem('axeBest3d', state.best);
+      localStorage.setItem(bestKey(state.difficulty), state.best);
     } catch (e) {}
   }
+}
+
+export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+
+export function cycleDifficulty() {
+  state.difficulty = DIFFICULTIES[(DIFFICULTIES.indexOf(state.difficulty) + 1) % DIFFICULTIES.length];
+  state.best = loadBest(state.difficulty);
+  try {
+    localStorage.setItem('axeDiff3d', state.difficulty);
+  } catch (e) {}
+  return state.difficulty;
 }

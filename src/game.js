@@ -1,5 +1,5 @@
 import { $, ov, AXES, AXE_TYPES, GRAPHICS_MODES, POWER_SPEED, TR_R, TIME_MODES, WEATHER_MODES } from './constants.js';
-import { state, addScore, cycleGfx } from './state.js';
+import { state, addScore, cycleGfx, cycleDifficulty } from './state.js';
 import { tr } from './i18n.js';
 import { applyGraphics, scene, cam } from './scene.js';
 import { getRailMaxAmpX, setTargetModel, setTargetRail, T, TR, tgShakeFx, standGrp, standPost, cartWheels } from './assets.js';
@@ -155,8 +155,14 @@ export function showMenu() {
       btn.innerHTML = axeLabel();
     }
   };
+  const diffText = () => tr('diffLabel') + tr('diff_' + state.difficulty);
+  const diffBtn = {
+    text: diffText(),
+    bg: '#7c2d12',
+    fn: btn => { cycleDifficulty(); btn.textContent = diffText(); }
+  };
   const settingsBtn = { text: tr('settings'), bg: '#0f766e', fn: () => showSettings(showMenu) };
-  const extra = [axeBtn, settingsBtn];
+  const extra = [diffBtn, axeBtn, settingsBtn];
   show(
     tr('gameTitle'),
     '',
@@ -245,10 +251,10 @@ export function togglePause() {
     state.phase = 'pause';
     state.aim = null;
     const modeLabel = state.gameMode === 'arcade' && state.arcade
-      ? `💥 ${tr('modeArcade')} · ⏱ ${Math.ceil(state.arcade.time)}s\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.arcade.best}`
+      ? `💥 ${tr('modeArcade')} (${tr('diff_' + state.difficulty)}) · ⏱ ${Math.ceil(state.arcade.time)}s\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.arcade.best}`
       : (state.gameMode === 'challenge'
-        ? `🏁 ${tr('modeChallenge')} · ${tr('level')} ${state.lvl}/${MAX_LEVEL}`
-        : `🎯 ${tr('modePractice')} · ${tr('level')} ${state.lvl}`) +
+        ? `🏁 ${tr('modeChallenge')} (${tr('diff_' + state.difficulty)}) · ${tr('level')} ${state.lvl}/${MAX_LEVEL}`
+        : `🎯 ${tr('modePractice')} (${tr('diff_' + state.difficulty)}) · ${tr('level')} ${state.lvl}`) +
         `\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.best}`;
 
     const extra = [
@@ -305,7 +311,7 @@ export function resolve() {
       show(
         tr('challengeDone'),
         tr('challengeDoneSub').replace('{n}', MAX_LEVEL) + `\n${tr('totalScore')}: ` + state.score +
-        (isNewBest ? tr('newBest') : `\n${tr('best10')}: ` + state.best),
+        (isNewBest ? tr('newBest') : `\n${tr('best10')} · ${tr('diff_' + state.difficulty)}: ` + state.best),
         tr('restart'),
         restartCurrentMode,
         tr('mainMenu'),
@@ -338,7 +344,7 @@ export function resolve() {
     show(
       tr('outOfAxes'),
       `${tr('level')} ` + state.lvl + ': ' + state.lvlScore + '/' + state.goal + ' ' + tr('points') + `\n${tr('totalScore')}: ` + state.score +
-      (isNewBest ? tr('newBest') : `\n${tr('best10')}: ` + state.best),
+      (isNewBest ? tr('newBest') : `\n${tr('best10')} · ${tr('diff_' + state.difficulty)}: ` + state.best),
       tr('restart'),
       restartCurrentMode,
       state.gameMode === 'practice' ? tr('selectLevel') : tr('mainMenu'),
@@ -493,7 +499,7 @@ function endArcade() {
   show(
     tr('timeUp'),
     `⭐ ${tr('totalScore')}: ${state.score}` +
-      (isNewBest ? tr('newBest') : `\n🏆 ${tr('arcadeBest')}: ${ar.best}`) +
+      (isNewBest ? tr('newBest') : `\n🏆 ${tr('arcadeBest')} · ${tr('diff_' + state.difficulty)}: ${ar.best}`) +
       `\n💥 ${tr('targetsBroken')}: ${ar.broken}` +
       (ar.bestThrow >= 2 ? `\n🎯 ${tr('bestMulti')}: x${ar.bestThrow}` : ''),
     tr('restart'),

@@ -119,9 +119,12 @@ let spawnCd = 0;
 let throwBreaks = 0;
 let lastHudSec = -1;
 
+// Kỷ lục Arcade tách theo độ khó; mức Dễ giữ khoá cũ để không mất kỷ lục đã có
+const bestKey = () => (state.difficulty === 'easy' ? 'axeArcadeBest3d' : 'axeArcadeBest3d_' + state.difficulty);
+
 function readBest() {
   try {
-    return +localStorage.getItem('axeArcadeBest3d') || 0;
+    return +localStorage.getItem(bestKey()) || 0;
   } catch (e) {
     return 0;
   }
@@ -441,7 +444,7 @@ export function commitArcadeBest() {
   if (!a || state.autoThrow || a.best >= state.score || state.score <= 0) return false;
   a.best = state.score;
   try {
-    localStorage.setItem('axeArcadeBest3d', String(a.best));
+    localStorage.setItem(bestKey(), String(a.best));
   } catch (e) {}
   return true;
 }
