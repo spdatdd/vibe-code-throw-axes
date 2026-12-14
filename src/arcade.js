@@ -17,7 +17,7 @@ const outlineMat = new THREE.MeshBasicMaterial({ color: 0x111827, side: THREE.Ba
 const discGeo = new THREE.CylinderGeometry(1, 1, 1, 32);
 const postGeo = new THREE.BoxGeometry(1, 1, 1);
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const woodMat = makeToonMaterial(0x8b5a2b);
+const standMat = makeToonMaterial(0x4a2c17);
 const splinterMat = makeToonMaterial(0xc28f5c);
 
 // Bia gỗ dày, mặt bia vẽ vòng tròn bằng canvas; mảnh vỡ cắt từ chính tấm bia nên texture khớp liền.
@@ -26,58 +26,54 @@ export const SUPER_POWER = 0.85; // từ ngưỡng này: siêu lực, vỡ tung 
 const BULL_FRAC = 0.16; // hồng tâm: < 16% bán kính
 const INNER_FRAC = 0.45; // vòng trong: < 45% bán kính
 
-// Loại bia: bán kính, điểm gốc, bảng màu vòng (tỉ lệ bán kính → màu), màu gỗ cạnh
+// Bảng màu mặt bia theo ảnh mẫu: viền gỗ, vòng nâu mảnh, gỗ, vòng đen, kem, đỏ, kem, hồng tâm đỏ
+const WOOD_FACE = { wood: '#c98d55', rim: '#3a2414', black: '#1f1b18', cream: '#c9ad88', red: '#b3261e', bull: '#b3261e' };
+const GOLD_FACE = { wood: '#e3a63c', rim: '#6b3d0c', black: '#8a520e', cream: '#f6dc8f', red: '#d9480f', bull: '#b3261e' };
+
+// Loại bia: bán kính, điểm gốc, bảng màu mặt, màu gỗ cạnh
 const KINDS = {
-  normal: {
-    r: 0.65, pts: 50, base: '#d4a373', side: 0xc28f5c,
-    rings: [[0.96, '#3b2416'], [0.9, '#e6be8a'], [0.72, '#1f1f1f'], [0.56, '#f3efe6'], [0.38, '#c83228'], [0.22, '#f3efe6'], [0.11, '#c83228']]
-  },
-  small: {
-    r: 0.45, pts: 100, base: '#d4a373', side: 0xc28f5c,
-    rings: [[0.96, '#3b2416'], [0.9, '#e6be8a'], [0.72, '#1e3a8a'], [0.56, '#f3efe6'], [0.38, '#2563eb'], [0.22, '#f3efe6'], [0.11, '#facc15']]
-  },
-  moving: {
-    r: 0.6, pts: 80, base: '#d4a373', side: 0xc28f5c,
-    rings: [[0.96, '#3b2416'], [0.9, '#e6be8a'], [0.72, '#581c87'], [0.56, '#f3efe6'], [0.38, '#9333ea'], [0.22, '#f3efe6'], [0.11, '#f472b6']]
-  },
-  gold: {
-    r: 0.5, pts: 150, base: '#f59e0b', side: 0xd97706, emissive: 0x3a1d00,
-    rings: [[0.96, '#78350f'], [0.9, '#fde68a'], [0.72, '#b45309'], [0.56, '#fef3c7'], [0.38, '#f59e0b'], [0.22, '#fffbeb'], [0.11, '#dc2626']]
-  }
+  normal: { r: 0.65, pts: 50, face: WOOD_FACE, side: 0xb57a45 },
+  small: { r: 0.45, pts: 100, face: WOOD_FACE, side: 0xb57a45 },
+  moving: { r: 0.6, pts: 80, face: WOOD_FACE, side: 0xb57a45 },
+  gold: { r: 0.5, pts: 150, face: GOLD_FACE, side: 0xd9962f, emissive: 0x3a1d00 }
 };
 
 function makeFaceTexture(cfg) {
+  const f = cfg.face;
   const size = 512;
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
   const c = size / 2;
-  ctx.fillStyle = cfg.base;
-  ctx.fillRect(0, 0, size, size);
-  // Vân gỗ ngang
-  for (let i = 0; i < 120; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(90,50,20,0.08)' : 'rgba(255,235,200,0.08)';
-    ctx.fillRect(0, Math.random() * size, size, 2 + Math.random() * 6);
-  }
-  // Các vòng bia + viền mực đen kiểu comic
-  for (const [rr, color] of cfg.rings) {
+  const ring = (rr, color) => {
     ctx.beginPath();
     ctx.arc(c, c, rr * c, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(17,19,28,0.55)';
-    ctx.stroke();
+  };
+  ctx.fillStyle = f.wood;
+  ctx.fillRect(0, 0, size, size);
+  ring(0.955, f.rim);
+  ring(0.93, f.wood);
+  ring(0.72, f.black);
+  ring(0.56, f.cream);
+  ring(0.38, f.red);
+  ring(0.22, f.cream);
+  ring(0.11, f.bull);
+  // Vân gỗ ngang chạy suốt mặt bia (phủ lên cả các vòng sơn)
+  for (let y = 0; y < size; y += 3 + Math.random() * 5) {
+    const dark = Math.random() < 0.65;
+    ctx.fillStyle = dark
+      ? `rgba(70,35,10,${0.06 + Math.random() * 0.1})`
+      : `rgba(255,230,190,${0.04 + Math.random() * 0.06})`;
+    ctx.fillRect(0, y, size, 1 + Math.random() * 1.6);
   }
-  ctx.strokeStyle = 'rgba(60,30,10,0.14)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 45; i++) {
-    const y = (i / 45) * size;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.bezierCurveTo(size * 0.33, y + Math.sin(i) * 6, size * 0.66, y - Math.cos(i) * 6, size, y);
-    ctx.stroke();
-  }
+  // Mép ngoài sẫm màu
+  ctx.beginPath();
+  ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(80,45,18,0.75)';
+  ctx.stroke();
   const tex = new THREE.CanvasTexture(cv);
   tex.anisotropy = 8;
   tex.needsUpdate = true;
@@ -129,7 +125,40 @@ function readBest() {
   }
 }
 
-function buildTarget(kind, withPost, y) {
+const _up = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+
+/** Thanh gỗ (kèm viền đen) nối từ điểm a tới điểm b. */
+function beam(parent, ax, ay, az, bx, by, bz, thick) {
+  const a = new THREE.Vector3(ax, ay, az);
+  _dir.set(bx - ax, by - ay, bz - az);
+  const len = _dir.length();
+  const m = new THREE.Mesh(postGeo, standMat);
+  m.scale.set(thick, len, thick);
+  m.position.copy(a).addScaledVector(_dir, 0.5);
+  m.quaternion.setFromUnitVectors(_up, _dir.normalize());
+  const out = new THREE.Mesh(postGeo, outlineMat);
+  out.scale.set(1.4, 1 + 0.04 / len, 1.4);
+  m.add(out);
+  parent.add(m);
+}
+
+/**
+ * Giá đỡ theo ảnh mẫu: bia đặt thấp, hai chân trước ngắn choãi ra hai bên và một chân chống
+ * phía sau, phần trên của chân khuất sau mặt bia. Tọa độ cục bộ theo tâm bia; mặt đất ở -y.
+ */
+function buildStand(r, y) {
+  const st = new THREE.Group();
+  const t = Math.max(0.055, r * 0.1);
+  // Hai chân trước: chân hơi nhô ra trước, đầu trên chụm vào sau lưng bia
+  beam(st, -r * 0.74, -y, 0.04, -r * 0.5, -r * 0.1, -0.12, t);
+  beam(st, r * 0.74, -y, 0.04, r * 0.5, -r * 0.1, -0.12, t);
+  // Chân chống phía sau
+  beam(st, 0, -y, -0.3 - y * 0.35, 0, r * 0.1, -0.14, t);
+  return st;
+}
+
+function buildTarget(kind, y) {
   const cfg = KINDS[kind];
   const g = new THREE.Group();
   const face = new THREE.Group();
@@ -139,17 +168,9 @@ function buildTarget(kind, withPost, y) {
   face.add(outline);
   face.add(new THREE.Mesh(targetDiscGeo(kind), cfg.mats));
   g.add(face);
-  if (withPost) {
-    const h = y - cfg.r * 0.6;
-    const post = new THREE.Mesh(postGeo, woodMat);
-    post.scale.set(0.08, h, 0.08);
-    post.position.set(0, -h / 2 - cfg.r * 0.6, -0.1);
-    const pOut = new THREE.Mesh(postGeo, outlineMat);
-    pOut.scale.set(1.35, 1.02, 1.35);
-    post.add(pOut);
-    g.add(post);
-  }
-  return { g, face };
+  const stand = buildStand(cfg.r, y);
+  g.add(stand);
+  return { g, face, stand };
 }
 
 function overlapsEnv(x, y, z, r) {
@@ -193,17 +214,16 @@ function spawnTarget() {
     const amp = kind === 'moving' ? Math.min(1.8, halfW * 0.6) : 0;
     const span = Math.max(0.3, halfW - amp);
     const x = -span + Math.random() * span * 1.55; // bên phải hẹp hơn vì rìu cầm tay che
-    const y = kind === 'moving' || kind === 'gold'
-      ? 1.6 + Math.random() * 1.6
-      : 1.2 + Math.random() * 1.3;
+    // Bia đặt thấp trên giá như ảnh mẫu: mép dưới bia cách đất ~0.35–0.8 bán kính
+    const y = cfg.r * (1.35 + Math.random() * 0.45);
     if (targets.some(t => Math.hypot(t.baseX - x, t.baseY - y, t.z - z) < 1.6 + t.amp + amp)) continue;
     if (overlapsEnv(x, y, z, cfg.r + amp)) continue;
-    const { g, face } = buildTarget(kind, kind === 'normal' || kind === 'small', y);
+    const { g, face, stand } = buildTarget(kind, y);
     g.position.set(x, y, z);
     g.scale.setScalar(0.01);
     scene.add(g);
     targets.push({
-      kind, g, face, r: cfg.r, z,
+      kind, g, face, stand, r: cfg.r, z,
       baseX: x, baseY: y, amp,
       spd: 0.7 + Math.random() * 0.6,
       ph: Math.random() * Math.PI * 2,
@@ -327,6 +347,51 @@ function shatter(t, lx, ly, power) {
       w: new THREE.Vector3((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18),
       l: 1.0 + Math.random() * 0.6,
       floor: 0.03
+    });
+  }
+}
+
+const _q = new THREE.Quaternion();
+const _sc = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+
+/** Giá đỡ gãy theo bia: mỗi chân gãy làm hai khúc, đổ xuống và văng ra (khúc trên văng mạnh hơn). */
+function breakStand(t, power) {
+  const powerF = 0.7 + power * 0.6;
+  t.g.scale.setScalar(1);
+  t.g.updateMatrixWorld(true);
+  const c = t.g.position;
+  for (const leg of t.stand.children) {
+    leg.matrixWorld.decompose(_p, _q, _sc);
+    _axis.set(0, 1, 0).applyQuaternion(_q);
+    const len = _sc.y;
+    const cut = 0.4 + Math.random() * 0.2; // vị trí gãy dọc theo chân
+    const parts = [[0, cut], [cut, 1]];
+    parts.forEach(([u0, u1], idx) => {
+      const pl = (u1 - u0) * len;
+      const m = new THREE.Mesh(postGeo, standMat);
+      m.scale.set(_sc.x, pl, _sc.z);
+      const out = new THREE.Mesh(postGeo, outlineMat);
+      out.scale.set(1.4, 1 + 0.04 / pl, 1.4);
+      m.add(out);
+      m.quaternion.copy(_q);
+      m.position.copy(_p).addScaledVector(_axis, ((u0 + u1) / 2 - 0.5) * len);
+      scene.add(m);
+      const upper = idx === 1;
+      const ox = m.position.x - c.x;
+      const kick = (upper ? 1.6 : 0.6) * powerF;
+      shards.push({
+        m,
+        v: new THREE.Vector3(
+          Math.sign(ox || Math.random() - 0.5) * (0.6 + Math.random()) * kick,
+          (upper ? 1.5 + Math.random() * 1.5 : 0.4 + Math.random() * 0.6) * powerF,
+          (-0.8 - Math.random() * 1.6) * kick
+        ),
+        w: new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 9).multiplyScalar(upper ? 1 : 0.5),
+        l: 1.8 + Math.random() * 0.5,
+        floor: _sc.x * 0.5 + 0.02
+      });
     });
   }
 }
@@ -521,6 +586,7 @@ function breakTarget(t, a, lx, ly, power) {
 
   SFX.shatter(state.streak + throwBreaks - 1, t.kind === 'gold' || isSuper || bull);
   shatter(t, lx, ly, power);
+  breakStand(t, power);
   removeTarget(t);
   if (a) a.v.multiplyScalar(isSuper ? 0.8 : 0.6);
   state.hitstop = Math.max(state.hitstop, isSuper || bull || t.kind === 'gold' || throwBreaks >= 2 ? 0.07 : 0.04);
