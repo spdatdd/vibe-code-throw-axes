@@ -141,7 +141,7 @@ canvas {
 #pow, #elv {
   position: fixed;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  width: 16px;
+  width: 20px;
   height: 150px;
   background: #1b2030;
   border: 2.5px solid #11131c;
@@ -152,7 +152,7 @@ canvas {
 }
 
 #pow { left: calc(18px + env(safe-area-inset-left, 0px)); }
-#elv { left: calc(52px + env(safe-area-inset-left, 0px)); }
+#elv { left: calc(54px + env(safe-area-inset-left, 0px)); }
 
 #pow i, #elv i {
   position: absolute;
@@ -714,12 +714,12 @@ body:not(.pm-active):not(.dev-active) #botBar:not(:has(#rp[style*="inline-flex"]
 
   #pow, #elv {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    width: 14px;
+    width: 18px;
     height: 124px;
   }
 
   #pow { left: calc(12px + env(safe-area-inset-left, 0px)); }
-  #elv { left: calc(44px + env(safe-area-inset-left, 0px)); }
+  #elv { left: calc(46px + env(safe-area-inset-left, 0px)); }
 
   #botBar {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
@@ -832,4 +832,10 @@ body:not(.pm-active):not(.dev-active) #botBar:not(:has(#rp[style*="inline-flex"]
   .lvl-btn span {
     font-size: 10px;
   }
+}
+
+/* Màn cảm ứng: đưa thanh lực/độ cao lên giữa mép trái, tránh vùng ngón cái ở góc dưới.
+   Đặt cuối file để thắng các khối @media phía trên. */
+@media (pointer: coarse) {
+  #pow, #elv { top: 50%; bottom: auto; transform: translateY(-50%); }
 }
