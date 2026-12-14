@@ -8,7 +8,7 @@ import { scene } from './scene.js';
 import { createToonRingMaterial, makeToonMaterial } from './shaders.js';
 import { makeAxe, getAxeShape, ENV_COLLIDERS, T, TR } from './assets.js';
 import { pop, updHUD } from './hud.js';
-import { FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
+import { EL_PULL, FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
 import { startRec, pushRecFrame, setLastStuck, stopReplay } from './replay.js';
 import { clearTrail, pushTrailPoint, setReadyVisible } from './render.js';
 import { arcadeHits, arcadeOnLaunch, pickBotTarget, predictTargetPos } from './arcade.js';
@@ -142,7 +142,7 @@ function autoFireArcade() {
     if (err < 0.25 && (!best || score < best.score)) best = { p: pTry, yaw, el, score };
   }
   if (!best) return;
-  startThrow(-best.yaw / 0.45 * MAX_PULL, (best.el - 0.35) * MAX_PULL, best.p);
+  startThrow(-best.yaw / 0.45 * MAX_PULL, (best.el - 0.35) * EL_PULL, best.p);
 }
 
 export function autoFire() {
@@ -261,7 +261,7 @@ export function autoFire() {
   }
 
   const dx = -best.yaw / 0.45 * MAX_PULL;
-  const dy = (best.el - 0.35) * MAX_PULL;
+  const dy = (best.el - 0.35) * EL_PULL;
   startThrow(dx, dy, best.p);
 }
 

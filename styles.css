@@ -147,7 +147,7 @@ canvas {
   border: 2.5px solid #11131c;
   border-radius: 8px;
   box-shadow: 3px 3px 0 #11131c;
-  overflow: hidden;
+  overflow: visible;
   display: block;
 }
 
@@ -160,9 +160,39 @@ canvas {
   right: 0;
   bottom: 0;
   height: 0;
+  /* Bo góc phần tô theo viền thanh (thanh không còn overflow: hidden để nhãn nằm ngoài được) */
+  clip-path: inset(0 round 5px);
 }
 
+/* Nhãn biểu tượng phía trên mỗi thanh để phân biệt lực và độ cao */
+#pow::before, #elv::before {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  font-size: 15px;
+  line-height: 1;
+  filter: drop-shadow(1px 1px 0 #11131c);
+  pointer-events: none;
+}
+#pow::before { content: '⚡'; }
+#elv::before { content: '📐'; }
+
 #elv i { background: linear-gradient(180deg, #7be0ff, #2ca3eb); }
+
+/* Vạch mốc độ cao mặc định (35% — khi chưa kéo lên/xuống), khớp với 0.35 trong aimVec */
+#elv::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 35%;
+  height: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #11131c;
+  z-index: 1;
+  pointer-events: none;
+}
 
 /* Arcade: vạch ngưỡng siêu lực (85%) trên thanh lực */
 body.arcade-on #pow::after {

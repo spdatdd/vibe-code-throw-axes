@@ -1,10 +1,13 @@
 import { MAX_PULL } from './constants.js';
 
+// Quãng kéo dọc (px) cho cả dải độ cao 0..1: dài hơn MAX_PULL để thanh độ cao bớt nhạy.
+export const EL_PULL = 260;
+
 /** Tính vector vận tốc và góc ngắm từ thao tác kéo chuột/chạm (có xét khối lượng rìu). */
 export function aimVec(dx, dy, hold = 0, mass = 1) {
   const u = hold % 2;
   const p = u <= 1 ? u : 2 - u;
-  const el = Math.max(0, Math.min(1, 0.35 + dy / MAX_PULL));
+  const el = Math.max(0, Math.min(1, 0.35 + dy / EL_PULL));
   const yaw = Math.max(-1, Math.min(1, -dx / MAX_PULL)) * 0.45;
   const pit = 0.05 + el * 0.65;
   const sp = (10 + p * 18) / Math.sqrt(mass);
