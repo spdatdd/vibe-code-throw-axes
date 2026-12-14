@@ -1,10 +1,9 @@
 import { $, AXE_TYPES, CAM_Y, DRAG, GRAV, ORIGIN, TR_R } from './constants.js';
 import { state } from './state.js';
-import { arcadeAimHit, BREAK_POWER, SUPER_POWER } from './arcade.js';
+import { arcadeAimHit } from './arcade.js';
 
-// Màu thanh lực; ở Arcade theo ngưỡng phá bia: xanh (chưa đủ) → vàng (vỡ) → đỏ (siêu lực)
+// Màu thanh lực: xanh → vàng → đỏ (từ 85%: siêu lực trong Arcade)
 function powColor(p) {
-  if (state.gameMode === 'arcade') return p < BREAK_POWER ? '#38bdf8' : p < SUPER_POWER ? '#ffd23f' : '#e8452b';
   return p < 0.6 ? '#8fd14f' : p < 0.85 ? '#ffd23f' : '#e8452b';
 }
 import { tr } from './i18n.js';

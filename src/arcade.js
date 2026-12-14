@@ -7,7 +7,7 @@ import { ENV_COLLIDERS } from './assets.js';
 import { pop, updHUD } from './hud.js';
 
 // ================= CHẾ ĐỘ ARCADE: NÉM VỠ BIA =================
-// Bia gỗ xuất hiện ngẫu nhiên trên sân; ném đủ lực thì bia nứt toác từ điểm chạm, rìu bay xuyên qua.
+// Bia gỗ xuất hiện ngẫu nhiên trên sân; rìu chạm là bia nứt toác từ điểm chạm, rìu bay xuyên qua.
 // Hết giờ thì tổng kết. Bia vàng cộng thêm thời gian.
 
 export const ARCADE_TIME = 60;
@@ -22,7 +22,6 @@ const splinterMat = makeToonMaterial(0xc28f5c);
 
 // Bia gỗ dày, mặt bia vẽ vòng tròn bằng canvas; mảnh vỡ cắt từ chính tấm bia nên texture khớp liền.
 const TGT_DEPTH = 0.12;
-export const BREAK_POWER = 0.35; // dưới ngưỡng lực này rìu chỉ bật ra, bia không vỡ
 export const SUPER_POWER = 0.85; // từ ngưỡng này: siêu lực, vỡ tung & điểm x1.5
 const BULL_FRAC = 0.16; // hồng tâm: < 16% bán kính
 const INNER_FRAC = 0.45; // vòng trong: < 45% bán kính
@@ -450,14 +449,12 @@ const SLAB = 0.08; // nửa bề dày mặt bia theo trục Z
 /**
  * Kiểm tra từng điểm va chạm thật của rìu (pts: x,y,z liên tiếp) với mặt bia.
  * Dùng thêm vị trí điểm ở bước trước (prev) để không bị "xuyên" qua bia mỏng khi rìu bay nhanh.
- * Đủ lực: bia vỡ, rìu bay tiếp. Thiếu lực: trả về 'weak' để vật lý cho rìu bật ra.
+ * Rìu chạm bia là bia vỡ (không bị dội lại), rìu bay tiếp.
  */
 export function arcadeHits(a, pts, prev, n) {
-  let result = null;
   for (let i = targets.length - 1; i >= 0; i--) {
     const t = targets[i];
     if (t.dying || t.g.scale.x < 0.6) continue;
-    if (a.arcWeak && a.arcWeak.includes(t)) continue;
     const c = t.g.position;
     const r2 = t.r * t.r;
     let hx = 0, hy = 0, hit = false;
@@ -482,21 +479,8 @@ export function arcadeHits(a, pts, prev, n) {
     const dx = hx - c.x, dy = hy - c.y;
     const lx = dx * Math.cos(rz) + dy * Math.sin(rz);
     const ly = -dx * Math.sin(rz) + dy * Math.cos(rz);
-    const power = a.power ?? 1;
-    if (power < BREAK_POWER) {
-      (a.arcWeak ||= []).push(t);
-      weakHit(t, hx, hy);
-      result = 'weak';
-    } else {
-      breakTarget(t, a, lx, ly, power);
-    }
+    breakTarget(t, a, lx, ly, a.power ?? 1);
   }
-  return result;
-}
-
-function weakHit(t, hx, hy) {
-  t.shake = 0.25;
-  pop(tr('tooWeak'), new THREE.Vector3(hx, hy + 0.5, t.z + 0.1), '#7dd3fc', 24);
 }
 
 function breakTarget(t, a, lx, ly, power) {
@@ -585,14 +569,6 @@ export function updateArcade(dt) {
     if (t.amp) {
       t.g.position.x = t.baseX + Math.sin(t.t * t.spd + t.ph) * t.amp;
       t.g.position.y = t.baseY + Math.sin(t.t * 1.7 + t.ph) * 0.18;
-    }
-    // Rung bia khi bị ném thiếu lực
-    if (t.shake > 0) {
-      t.shake -= dt;
-      const mag = Math.max(0, t.shake) * 0.25;
-      t.face.position.set((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag, 0);
-    } else if (t.face.position.x || t.face.position.y) {
-      t.face.position.set(0, 0, 0);
     }
     if (t.kind === 'gold') {
       t.face.rotation.z += dt * 2.5;

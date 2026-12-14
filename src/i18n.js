@@ -11,7 +11,6 @@ const DICT = {
   bestMulti: 'Best multi-break',
   arcadeBest: 'Best (Arcade)',
   ricochet: 'RICOCHET!',
-  tooWeak: 'TOO WEAK! Hold longer',
   superHit: 'SUPER POWER!',
   axeTypePrefix: '🛡️ Axe: ',
   devLabel: '🛠 Developer Mode: ',

@@ -164,19 +164,16 @@ canvas {
 
 #elv i { background: linear-gradient(180deg, #7be0ff, #2ca3eb); }
 
-/* Arcade: vạch ngưỡng lực phá bia (35%) và siêu lực (85%) trên thanh lực */
-body.arcade-on #pow::before,
+/* Arcade: vạch ngưỡng siêu lực (85%) trên thanh lực */
 body.arcade-on #pow::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   height: 2px;
-  background: #fff;
   box-shadow: 0 0 0 1px #11131c;
   z-index: 1;
 }
-body.arcade-on #pow::before { bottom: 35%; }
 body.arcade-on #pow::after { bottom: 85%; background: #ff7b54; }
 
 #spinInfo {
