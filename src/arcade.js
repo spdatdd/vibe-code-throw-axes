@@ -23,11 +23,11 @@ const white = makeToonMaterial(0xf8fafc);
 
 // Loại bia: bán kính, điểm gốc, màu (viền ngoài / vòng giữa / tâm)
 const KINDS = {
-  normal: { r: 0.42, pts: 50, mats: [makeToonMaterial(0xdc2626), white, makeToonMaterial(0xdc2626)] },
-  small: { r: 0.28, pts: 100, mats: [makeToonMaterial(0x2563eb), white, makeToonMaterial(0xfacc15)] },
-  moving: { r: 0.38, pts: 80, mats: [makeToonMaterial(0x9333ea), white, makeToonMaterial(0xf472b6)] },
+  normal: { r: 0.65, pts: 50, mats: [makeToonMaterial(0xdc2626), white, makeToonMaterial(0xdc2626)] },
+  small: { r: 0.45, pts: 100, mats: [makeToonMaterial(0x2563eb), white, makeToonMaterial(0xfacc15)] },
+  moving: { r: 0.6, pts: 80, mats: [makeToonMaterial(0x9333ea), white, makeToonMaterial(0xf472b6)] },
   gold: {
-    r: 0.3,
+    r: 0.5,
     pts: 150,
     mats: [
       makeToonMaterial(0xfbbf24, 0x92400e),
@@ -113,17 +113,19 @@ function spawnTarget() {
   const kind = pickKind();
   const cfg = KINDS[kind];
   const el = state.arcade.elapsed;
-  const maxD = Math.min(26, 16 + el * 0.2);
+  const maxD = Math.min(15, 11 + el * 0.1); // bia gần: 7–11m, xa dần tới tối đa 15m
   const halfFov = THREE.MathUtils.degToRad(cam.fov * 0.5);
   for (let tries = 0; tries < 25; tries++) {
-    const d = 10 + Math.random() * (maxD - 10);
+    const d = 7 + Math.random() * (maxD - 7);
     const z = -d;
-    const halfW = Math.min(d * Math.tan(halfFov) * cam.aspect * 0.82, d * 0.38, 5);
+    // Bia gần nên giữ trong vùng giữa màn hình, tránh bị rìu đang cầm (bên phải) che
+    const halfW = Math.min(d * Math.tan(halfFov) * cam.aspect * 0.6, d * 0.24, 3);
     const amp = kind === 'moving' ? Math.min(1.8, halfW * 0.6) : 0;
-    const x = (Math.random() * 2 - 1) * Math.max(0.3, halfW - amp);
+    const span = Math.max(0.3, halfW - amp);
+    const x = -span + Math.random() * span * 1.55; // bên phải hẹp hơn vì rìu cầm tay che
     const y = kind === 'moving' || kind === 'gold'
       ? 1.6 + Math.random() * 1.6
-      : 1.0 + Math.random() * 1.4;
+      : 1.2 + Math.random() * 1.3;
     if (targets.some(t => Math.hypot(t.baseX - x, t.baseY - y, t.z - z) < 1.6 + t.amp + amp)) continue;
     if (overlapsEnv(x, y, z, cfg.r + amp)) continue;
     const { g, face } = buildTarget(kind, kind === 'normal' || kind === 'small', y);
@@ -194,7 +196,7 @@ export function startArcadeRun() {
   throwBreaks = 0;
   spawnCd = 0;
   lastHudSec = -1;
-  for (let i = 0; i < 3; i++) spawnTarget();
+  spawnTarget();
 }
 
 /** Lưu kỷ lục arcade; trả về true nếu là kỷ lục mới. */
@@ -247,22 +249,61 @@ export function arcadeOnLaunch() {
 /** Gọi khi một cú ném đã kết thúc hẳn (rìu nằm yên / bay mất). */
 export function arcadeThrowDone() {
   if (throwBreaks === 0) state.streak = 0;
+  spawnCd = 0.4; // bia mới hiện ra một nhịp sau khi cú ném kết thúc
   throwBreaks = 0;
   updHUD();
 }
 
-/** Kiểm tra hộp bao 3D của rìu với các bia; bia bị chạm sẽ vỡ, rìu tiếp tục bay. */
-export function arcadeHits(a, minX, maxX, minY, maxY, minZ, maxZ) {
+/**
+ * Dùng cho vệt ngắm: đoạn quỹ đạo (p0 → p1) có cắt mặt bia arcade nào không.
+ * Trả về { f, x, y, z, bull } (f = tỉ lệ trên đoạn) của bia gần nhất, hoặc null.
+ */
+export function arcadeAimHit(px, py, pz, nx, ny, nz) {
+  let best = null;
+  for (const t of targets) {
+    if (t.dying) continue;
+    const c = t.g.position;
+    const planeZ = c.z + 0.06;
+    if (!(pz > planeZ && nz <= planeZ)) continue;
+    const f = (pz - planeZ) / (pz - nz);
+    const x = px + (nx - px) * f;
+    const y = py + (ny - py) * f;
+    const d = Math.hypot(x - c.x, y - c.y);
+    if (d > t.r) continue;
+    if (!best || f < best.f) best = { f, x, y, z: planeZ + 0.04, bull: d <= t.r * 0.34 };
+  }
+  return best;
+}
+
+const SLAB = 0.08; // nửa bề dày mặt bia theo trục Z
+
+/**
+ * Kiểm tra từng điểm va chạm thật của rìu (pts: x,y,z liên tiếp) với mặt bia.
+ * Dùng thêm vị trí điểm ở bước trước (prev) để không bị "xuyên" qua bia mỏng khi rìu bay nhanh.
+ * Bia bị chạm sẽ vỡ, rìu tiếp tục bay.
+ */
+export function arcadeHits(a, pts, prev, n) {
   for (let i = targets.length - 1; i >= 0; i--) {
     const t = targets[i];
     if (t.dying || t.g.scale.x < 0.6) continue;
     const c = t.g.position;
-    const cx = Math.max(minX, Math.min(c.x, maxX));
-    const cy = Math.max(minY, Math.min(c.y, maxY));
-    const cz = Math.max(minZ, Math.min(c.z, maxZ));
-    const dz = (cz - c.z) / 0.35; // bia mỏng theo trục Z
-    if (Math.hypot(cx - c.x, cy - c.y, dz * t.r) > t.r) continue;
-    breakTarget(t, a);
+    const r2 = t.r * t.r;
+    let hit = false;
+    for (let k = 0; k < n && !hit; k++) {
+      const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
+      if (Math.abs(z - c.z) <= SLAB) {
+        hit = (x - c.x) ** 2 + (y - c.y) ** 2 <= r2;
+      } else if (prev) {
+        const pz = prev[k * 3 + 2];
+        if ((pz - c.z) * (z - c.z) < 0) {
+          const f = (pz - c.z) / (pz - z);
+          const ix = prev[k * 3] + (x - prev[k * 3]) * f;
+          const iy = prev[k * 3 + 1] + (y - prev[k * 3 + 1]) * f;
+          hit = (ix - c.x) ** 2 + (iy - c.y) ** 2 <= r2;
+        }
+      }
+    }
+    if (hit) breakTarget(t, a);
   }
 }
 
@@ -272,7 +313,7 @@ function breakTarget(t, a) {
   throwBreaks++;
   state.arcade.broken++;
   const dist = -t.z;
-  const distMul = 1 + Math.max(0, dist - 12) / 24;
+  const distMul = 1 + Math.max(0, dist - 9) / 12;
   const comboMul = state.streak >= 3 ? 2 : state.streak === 2 ? 1.5 : 1;
   const multiMul = throwBreaks; // bia thứ 2 trong cùng cú ném x2, thứ 3 x3...
   const add = Math.round((cfg.pts * distMul * comboMul * multiMul) / 5) * 5;
@@ -300,7 +341,6 @@ function breakTarget(t, a) {
   if (a) a.v.multiplyScalar(0.88);
   state.hitstop = Math.max(state.hitstop, t.kind === 'gold' || throwBreaks >= 2 ? 0.06 : 0.035);
   state.shake = Math.max(state.shake, 0.35);
-  spawnCd = Math.min(spawnCd, 0.35);
   const hudEl = document.getElementById('hud');
   if (hudEl) {
     hudEl.classList.remove('bump');
@@ -326,9 +366,11 @@ export function updateArcade(dt) {
       updHUD();
     }
 
-    const maxAlive = a.elapsed > 30 ? 5 : 4;
-    spawnCd -= dt;
-    if (a.time > 0 && targets.length < maxAlive && spawnCd <= 0) {
+    const maxAlive = 1; // chỉ 1 bia trên sân mỗi lần
+    // Chỉ đếm & sinh bia mới khi cú ném hiện tại đã xong hẳn (rìu không còn bay/lăn)
+    const throwBusy = state.cur || state.thr || state.settle > 0;
+    if (!throwBusy) spawnCd -= dt;
+    if (a.time > 0 && targets.length < maxAlive && spawnCd <= 0 && !throwBusy) {
       spawnCd = spawnTarget() ? 0.6 : 0.2;
     }
   }

@@ -1,5 +1,6 @@
 import { $, AXE_TYPES, CAM_Y, DRAG, GRAV, ORIGIN, TR_R } from './constants.js';
 import { state } from './state.js';
+import { arcadeAimHit } from './arcade.js';
 import { tr } from './i18n.js';
 import { R, scene, cam } from './scene.js';
 import { makeAxe, T } from './assets.js';
@@ -113,7 +114,7 @@ function hideAimDots() {
 
 function updateAimDots(a, effMass, cfg) {
   const arcade = state.gameMode === 'arcade';
-  const hitZ = arcade ? -20 : T.position.z + state.targetFrontZ;
+  const hitZ = arcade ? -9 : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
   const stopZ = ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
   const targetCheckZ = hitZ + (cfg ? cfg.tipZ * 0.5 : 0.22);
@@ -155,6 +156,18 @@ function updateAimDots(a, effMass, cfg) {
       f = Math.min(f, fStop);
       done = true;
     }
+    if (arcade) {
+      const ah = arcadeAimHit(px, py, pz, nx, ny, nz);
+      if (ah && ah.f <= f) {
+        f = ah.f;
+        done = true;
+        landKind = ah.bull ? 'bull' : 'target';
+        landX = ah.x;
+        landY = ah.y;
+        landZ = ah.z;
+        fGround = fStop = 2;
+      }
+    }
     if (done) {
       nx = px + (nx - px) * f;
       ny = py + (ny - py) * f;
@@ -190,7 +203,16 @@ function updateAimDots(a, effMass, cfg) {
         v.multiplyScalar(dragK);
         p.addScaledVector(v, h);
 
-        if (!arcade && pz > targetCheckZ && p.z <= targetCheckZ) {
+        if (arcade) {
+          const ah = arcadeAimHit(px, py, pz, p.x, p.y, p.z);
+          if (ah) {
+            landKind = ah.bull ? 'bull' : 'target';
+            landX = ah.x;
+            landY = ah.y;
+            landZ = ah.z;
+            break;
+          }
+        } else if (pz > targetCheckZ && p.z <= targetCheckZ) {
           const f = (pz - targetCheckZ) / (pz - p.z);
           const hx = px + (p.x - px) * f;
           const hy = py + (p.y - py) * f;

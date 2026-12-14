@@ -667,6 +667,12 @@ export function stepAxe(dt) {
     let bestBlade = null;
     let bestBody = null;
     const bladeHits = [];
+    const arcadeOn = state.gameMode === 'arcade' && (a.mode === 'fly' || a.mode === 'fall');
+    if (arcadeOn && (!a.arcPts || a.arcPts.length < shape.length * 3)) {
+      a.arcPts = new Float32Array(shape.length * 3);
+      a.arcPrev = new Float32Array(shape.length * 3);
+      a.arcHasPrev = false;
+    }
     let minHitBladeZ = Infinity;
 
     for (let i = 0; i < shape.length; i++) {
@@ -686,6 +692,11 @@ export function stepAxe(dt) {
       if (wx < axeMinX) axeMinX = wx; if (wx > axeMaxX) axeMaxX = wx;
       if (wy < axeMinY) axeMinY = wy; if (wy > axeMaxY) axeMaxY = wy;
       if (wz < axeMinZ) axeMinZ = wz; if (wz > axeMaxZ) axeMaxZ = wz;
+      if (arcadeOn) {
+        a.arcPts[i * 3] = wx;
+        a.arcPts[i * 3 + 1] = wy;
+        a.arcPts[i * 3 + 2] = wz;
+      }
 
       if (a.mode === 'fly' && wz <= hitZ && wz >= hitZ - 0.45) {
         const dx = wx - T.position.x;
@@ -702,7 +713,9 @@ export function stepAxe(dt) {
     }
 
     if (state.gameMode === 'arcade' && (a.mode === 'fly' || a.mode === 'fall')) {
-      arcadeHits(a, axeMinX, axeMaxX, axeMinY, axeMaxY, axeMinZ, axeMaxZ);
+      arcadeHits(a, a.arcPts, a.arcHasPrev ? a.arcPrev : null, shape.length);
+      a.arcPrev.set(a.arcPts);
+      a.arcHasPrev = true;
     }
 
     if (bladeHits.length) {
