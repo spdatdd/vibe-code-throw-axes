@@ -1,6 +1,6 @@
 import { $, AXE_TYPES, CAM_Y, DRAG, GRAV, ORIGIN, TR_R } from './constants.js';
 import { state } from './state.js';
-import { arcadeAimHit } from './arcade.js';
+import { arcadeAimFarZ, arcadeAimHit } from './arcade.js';
 
 // Màu thanh lực: xanh → vàng → đỏ (từ 85%: siêu lực trong Arcade)
 function powColor(p) {
@@ -119,9 +119,10 @@ function hideAimDots() {
 
 function updateAimDots(a, effMass, cfg) {
   const arcade = state.gameMode === 'arcade';
-  const hitZ = arcade ? -9 : T.position.z + state.targetFrontZ;
+  const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
-  const stopZ = ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
+  // Arcade: mô phỏng đủ tới bia (bia xa >16m) để vòng điểm rơi hiện trên bia
+  const stopZ = arcade ? hitZ : ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
   const targetCheckZ = hitZ + (cfg ? cfg.tipZ * 0.5 : 0.22);
   const groundY = 0.04;
   const h = 0.01;

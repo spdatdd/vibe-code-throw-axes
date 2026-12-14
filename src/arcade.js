@@ -23,6 +23,8 @@ const splinterMat = makeToonMaterial(0xc28f5c);
 // Bia gỗ dày, mặt bia vẽ vòng tròn bằng canvas; mảnh vỡ cắt từ chính tấm bia nên texture khớp liền.
 const TGT_DEPTH = 0.12;
 export const SUPER_POWER = 0.85; // từ ngưỡng này: siêu lực, vỡ tung & điểm x1.5
+const MIN_DIST = 16; // bia Arcade luôn xa hơn 16m
+const MAX_DIST = 22;
 const BULL_FRAC = 0.16; // hồng tâm: < 16% bán kính
 const INNER_FRAC = 0.45; // vòng trong: < 45% bán kính
 
@@ -204,10 +206,10 @@ function spawnTarget() {
   const kind = pickKind();
   const cfg = KINDS[kind];
   const el = state.arcade.elapsed;
-  const maxD = Math.min(15, 11 + el * 0.1); // bia gần: 7–11m, xa dần tới tối đa 15m
+  const maxD = Math.min(MAX_DIST, 20 + el * 0.05); // bia xa: 16–20m, xa dần tới tối đa 22m
   const halfFov = THREE.MathUtils.degToRad(cam.fov * 0.5);
   for (let tries = 0; tries < 25; tries++) {
-    const d = 7 + Math.random() * (maxD - 7);
+    const d = MIN_DIST + Math.random() * (maxD - MIN_DIST);
     const z = -d;
     // Bia gần nên giữ trong vùng giữa màn hình, tránh bị rìu đang cầm (bên phải) che
     const halfW = Math.min(d * Math.tan(halfFov) * cam.aspect * 0.6, d * 0.24, 3);
@@ -476,6 +478,13 @@ export function predictTargetPos(t, ahead) {
   };
 }
 
+/** Mặt phẳng Z xa nhất cần mô phỏng cho vệt ngắm (bia xa nhất đang có, hoặc tầm tối đa). */
+export function arcadeAimFarZ() {
+  let z = 0;
+  for (const t of targets) if (!t.dying) z = Math.min(z, t.z);
+  return (z || -MAX_DIST) - 0.5;
+}
+
 export function arcadeOnLaunch() {
   throwBreaks = 0;
 }
@@ -558,7 +567,7 @@ function breakTarget(t, a, lx, ly, power) {
   const bull = d < t.r * BULL_FRAC;
   const ringMul = bull ? 2 : d < t.r * INNER_FRAC ? 1.5 : 1;
   const dist = -t.z;
-  const distMul = 1 + Math.max(0, dist - 9) / 12;
+  const distMul = 1 + Math.max(0, dist - MIN_DIST) / 12;
   const comboMul = state.streak >= 3 ? 2 : state.streak === 2 ? 1.5 : 1;
   const multiMul = throwBreaks; // bia thứ 2 trong cùng cú ném x2, thứ 3 x3...
   const superMul = isSuper ? 1.5 : 1;
