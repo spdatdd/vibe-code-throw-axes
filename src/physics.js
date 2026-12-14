@@ -11,6 +11,7 @@ import { pop, updHUD } from './hud.js';
 import { aimVec, tipOf } from './aim.js';
 import { startRec, pushRecFrame, setLastStuck, stopReplay } from './replay.js';
 import { clearTrail, pushTrailPoint, setReadyVisible } from './render.js';
+import { arcadeHits, arcadeOnLaunch, pickBotTarget, predictTargetPos } from './arcade.js';
 
 // ================= VẬT LÝ NÉM & VA CHẠM =================
 const chipGeo = new THREE.BoxGeometry(0.065, 0.065, 0.065);
@@ -81,6 +82,7 @@ export function launch(dx, dy, hold, typeKey) {
   g.rotation.y = Math.atan2(-a.v.x, -a.v.z);
   inner.rotation.x = 0.9;
   if (!state.autoThrow) state.axesLeft--;
+  if (state.gameMode === 'arcade') arcadeOnLaunch();
   SFX.whoosh();
   clearTrail();
   setReadyVisible(false);
@@ -88,7 +90,64 @@ export function launch(dx, dy, hold, typeKey) {
   pushRecFrame(state.cur, 0);
 }
 
+/** Bot tự ném trong chế độ Arcade: giải quỹ đạo để thân rìu bay xuyên qua tâm bia (kể cả bia di chuyển). */
+function autoFireArcade() {
+  const tgt = pickBotTarget(2.5);
+  if (!tgt) return;
+  const cfg = AXE_TYPES[state.axeIdx] || AXE_TYPES[0];
+  const effMass = cfg.mass * state.phys.inertia;
+  // Bia chạy theo thời gian thực, rìu chạy chậm khi bật camera theo rìu → thời gian bay thực = tFly / slow
+  const slow = state.followCam ? 0.42 : 1;
+  const h = 0.01;
+  let best = null;
+
+  for (let i = 0; i <= 14; i++) {
+    const pTry = 0.3 + (0.7 * i) / 14;
+    const spTry = (10 + pTry * 18) / Math.sqrt(effMass);
+    let tFly = Math.max(0.2, (ORIGIN.z - tgt.z) / spTry);
+    let yaw = 0, el = 0.35, err = Infinity, aim = null;
+    for (let pass = 0; pass < 3; pass++) {
+      aim = predictTargetPos(tgt, 0.72 + tFly / slow);
+      yaw = Math.max(-0.45, Math.min(0.45, Math.atan2(aim.x - ORIGIN.x, ORIGIN.z - aim.z)));
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 14; it++) {
+        const mid = (lo + hi) * 0.5;
+        const pit = 0.05 + mid * 0.65;
+        const pos = ORIGIN.clone();
+        const vel = new THREE.Vector3(
+          spTry * Math.cos(pit) * Math.sin(yaw),
+          spTry * Math.sin(pit),
+          -spTry * Math.cos(pit) * Math.cos(yaw)
+        );
+        let s = 0;
+        for (; s < 400 && pos.z > aim.z && pos.y > 0; s++) {
+          vel.y -= state.phys.grav * h;
+          vel.multiplyScalar(1 - (state.phys.drag / effMass) * h);
+          pos.addScaledVector(vel, h);
+        }
+        const reached = pos.z <= aim.z;
+        if (!reached || pos.y < aim.y) lo = mid;
+        else hi = mid;
+        if (reached) {
+          tFly = s * h;
+          err = Math.hypot(pos.y - aim.y, pos.x - aim.x);
+        } else err = Infinity;
+      }
+      el = (lo + hi) * 0.5;
+    }
+    // Ưu tiên cú ném trúng, rồi cú bay nhanh (ít bị bia di chuyển làm lệch)
+    const score = err + tFly * 0.15;
+    if (err < 0.25 && (!best || score < best.score)) best = { p: pTry, yaw, el, score };
+  }
+  if (!best) return;
+  startThrow(-best.yaw / 0.45 * MAX_PULL, (best.el - 0.35) * MAX_PULL, best.p);
+}
+
 export function autoFire() {
+  if (state.gameMode === 'arcade') {
+    autoFireArcade();
+    return;
+  }
   const cfg = AXE_TYPES[state.axeIdx] || AXE_TYPES[0];
   const hitZ = T.position.z + state.targetFrontZ;
   const dist = ORIGIN.z - hitZ;
@@ -207,7 +266,8 @@ export function autoFire() {
 function fail() {
   if (state.cur && !state.cur.failed) {
     state.cur.failed = true;
-    state.streak = 0;
+    // Arcade: chuỗi combo tính theo cú ném có làm vỡ bia, không reset khi rìu rơi đất
+    if (state.gameMode !== 'arcade') state.streak = 0;
     updHUD();
   }
 }
@@ -639,6 +699,10 @@ export function stepAxe(dt) {
           }
         }
       }
+    }
+
+    if (state.gameMode === 'arcade' && (a.mode === 'fly' || a.mode === 'fall')) {
+      arcadeHits(a, axeMinX, axeMaxX, axeMinY, axeMaxY, axeMinZ, axeMaxZ);
     }
 
     if (bladeHits.length) {

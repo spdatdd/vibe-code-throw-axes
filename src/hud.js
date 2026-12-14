@@ -101,6 +101,26 @@ export function show(title, text, btn, fn, btn2, fn2, devToggle = false, extraBt
 }
 
 export function updHUD() {
+  if (state.gameMode === 'arcade' && state.arcade) {
+    const ar = state.arcade;
+    const sec = Math.ceil(ar.time);
+    $('hud').innerHTML =
+      '<b' + (sec <= 10 ? ' style="color:#f87171"' : '') + '>⏱ ' + sec + 's</b>  ·  ⭐ ' + state.score +
+      '  ·  💥 ' + ar.broken + '  ·  🏆 ' + Math.max(ar.best, 0);
+    const axesEl = $('axesHud');
+    if (axesEl) {
+      const axeCfg = AXE_TYPES[state.axeIdx] || AXE_TYPES[0];
+      axesEl.innerHTML = `<span class="axe-slot">${axeCfg.iconHtml || axeCfg.icon}</span><span class="axe-inf">∞</span>`;
+    }
+    const comboEl = $('combo');
+    if (comboEl) {
+      const on = state.phase === 'play' && state.streak >= 2;
+      comboEl.textContent = on ? (state.streak >= 3 ? '⚡ COMBO x2' : '🔥 COMBO x1.5') : '';
+      comboEl.style.display = on ? 'block' : 'none';
+    }
+    $('hint').textContent = state.phase === 'play' && ar.elapsed < 4 && !state.aim ? tr('hintArcade') : '';
+    return;
+  }
   const distM = Math.hypot(T.position.x, T.position.z + state.targetFrontZ).toFixed(1);
   const distPart = state.devMode ? '  ·  📏 <span id="hudDist">' + distM + 'm</span>' : '';
   $('hud').innerHTML =

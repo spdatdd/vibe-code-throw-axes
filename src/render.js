@@ -112,7 +112,8 @@ function hideAimDots() {
 }
 
 function updateAimDots(a, effMass, cfg) {
-  const hitZ = T.position.z + state.targetFrontZ;
+  const arcade = state.gameMode === 'arcade';
+  const hitZ = arcade ? -20 : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
   const stopZ = ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
   const targetCheckZ = hitZ + (cfg ? cfg.tipZ * 0.5 : 0.22);
@@ -189,7 +190,7 @@ function updateAimDots(a, effMass, cfg) {
         v.multiplyScalar(dragK);
         p.addScaledVector(v, h);
 
-        if (pz > targetCheckZ && p.z <= targetCheckZ) {
+        if (!arcade && pz > targetCheckZ && p.z <= targetCheckZ) {
           const f = (pz - targetCheckZ) / (pz - p.z);
           const hx = px + (p.x - px) * f;
           const hy = py + (p.y - py) * f;

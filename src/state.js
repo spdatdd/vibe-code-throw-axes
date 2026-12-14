@@ -13,6 +13,7 @@ export const state = {
   best: initialBest,
   phase: 'load',
   gameMode: 'challenge',
+  arcade: null, // trạng thái chế độ Arcade (đồng hồ, số bia vỡ, kỷ lục)
   challengeValid: true,
   lvl: 1,
   score: 0,

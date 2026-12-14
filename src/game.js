@@ -8,12 +8,15 @@ import { togglePhoto } from './photo.js';
 import { clearLastRec, finishRec, pushRecFrame, stopReplay } from './replay.js';
 import { autoFire, launch, stepAxe, stepChips } from './physics.js';
 import { refreshReadyAxe, shiftTrailPoint } from './render.js';
+import { arcadeThrowDone, clearArcade, commitArcadeBest, startArcadeRun, updateArcade } from './arcade.js';
 
 const MAX_LEVEL = 10;
 // Màn 1-4 tăng dần 100/150/200/250; từ màn 5 trở đi chỉ cần 250 điểm là qua màn.
 const levelGoal = n => (n >= 5 ? 250 : 100 + 50 * (n - 1));
 // Khoảng cách bia (m) của từng màn — dùng chung cho startLevel và nhãn màn chơi.
-const levelDist = n => (n === 2 ? 18.9 + state.targetFrontZ : Math.min(12 + 3 * n, 32));
+const levelDist = n => (n === 2 ? 18.9 + state.targetFrontZ
+  : n === 4 ? 21.9 + state.targetFrontZ
+  : Math.min(12 + 3 * n, 32));
 
 // ================= ĐIỀU KHIỂN MÀN CHƠI =================
 export function clearStuck() {
@@ -28,7 +31,11 @@ export function startLevel(n) {
     state.score = 0;
     state.challengeValid = !state.autoThrow;
   }
+  if (state.gameMode === 'arcade') state.gameMode = 'practice';
   if (state.gameMode !== 'challenge') state.challengeValid = false;
+  clearArcade();
+  state.arcade = null;
+  T.visible = standGrp.visible = true;
   state.lvl = n;
   state.lvlScore = 0;
   state.axesLeft = AXES;
@@ -82,6 +89,7 @@ function levelTag(n) {
 }
 
 function restartCurrentMode() {
+  if (state.gameMode === 'arcade') { startArcade(); return; }
   state.score = 0;
   startLevel(state.gameMode === 'challenge' ? 1 : state.lvl);
 }
@@ -121,6 +129,14 @@ export function showLevelSelect(onBack = showMenu) {
 
 export function showMenu() {
   state.phase = 'menu';
+  if (state.gameMode === 'arcade') {
+    clearArcade();
+    state.arcade = null;
+    state.gameMode = 'challenge';
+    T.visible = standGrp.visible = true;
+    T.position.set(0, 1.9, state.tg.z);
+    standGrp.position.set(0, 0, state.tg.z - 0.32);
+  }
   document.title = tr('docTitle');
   applyDevMode();
   const axeLabel = () => {
@@ -149,7 +165,7 @@ export function showMenu() {
     tr('practiceBtn'),
     () => showLevelSelect(showMenu),
     true,
-    extra
+    [{ text: tr('arcadeBtn'), bg: '#be123c', fn: startArcade }, ...extra]
   );
 }
 
@@ -228,10 +244,12 @@ export function togglePause() {
   if (state.phase === 'play') {
     state.phase = 'pause';
     state.aim = null;
-    const modeLabel = (state.gameMode === 'challenge'
-      ? `🏁 ${tr('modeChallenge')} · ${tr('level')} ${state.lvl}/${MAX_LEVEL}`
-      : `🎯 ${tr('modePractice')} · ${tr('level')} ${state.lvl}`) +
-      `\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.best}`;
+    const modeLabel = state.gameMode === 'arcade' && state.arcade
+      ? `💥 ${tr('modeArcade')} · ⏱ ${Math.ceil(state.arcade.time)}s\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.arcade.best}`
+      : (state.gameMode === 'challenge'
+        ? `🏁 ${tr('modeChallenge')} · ${tr('level')} ${state.lvl}/${MAX_LEVEL}`
+        : `🎯 ${tr('modePractice')} · ${tr('level')} ${state.lvl}`) +
+        `\n⭐ ${tr('totalScore')}: ${state.score}  ·  🏆 ${tr('bestScore')}: ${state.best}`;
 
     const extra = [
       {
@@ -268,6 +286,10 @@ export function togglePause() {
 }
 
 export function resolve() {
+  if (state.gameMode === 'arcade') {
+    arcadeThrowDone();
+    return;
+  }
   if (state.lvlScore >= state.goal) {
     stopReplay();
     $('repBar').style.display = 'none';
@@ -334,6 +356,18 @@ export function update(dt) {
   }
   const slow = state.followCam && state.cur && state.cur.mode === 'fly' ? 0.42 : 1;
   const sdt = dt * slow;
+  if (state.gameMode === 'arcade') {
+    // Bia chính được cất đi trong chế độ Arcade
+    T.position.set(0, 1.9, -200);
+    standGrp.position.set(0, 0, -200.32);
+    if (updateArcade(dt)) endArcade();
+  } else updateTarget(dt, sdt);
+
+  if (state.aim) state.aim.hold += dt * POWER_SPEED;
+  updateThrowAndAxe(dt, sdt);
+}
+
+function updateTarget(dt, sdt) {
   state.tg.t += sdt;
   TR.rotation.z += state.tg.rs * sdt;
   T.position.set(
@@ -370,9 +404,9 @@ export function update(dt) {
   standPost.scale.y = T.position.y / 1.9;
   const dx = T.position.x - prevX;
   for (const w of cartWheels) w.rotation.z -= dx / 0.10;
+}
 
-  if (state.aim) state.aim.hold += dt * POWER_SPEED;
-
+function updateThrowAndAxe(dt, sdt) {
   if (state.thr) {
     state.thr.t += dt;
     if (!state.thr.launched && state.thr.t >= state.thr.rel) {
@@ -399,4 +433,72 @@ export function update(dt) {
   }
 
   if (state.autoThrow && canAim()) autoFire();
+}
+
+export function startArcade() {
+  state.gameMode = 'arcade';
+  state.challengeValid = false;
+  state.score = 0;
+  state.lvl = 1;
+  state.lvlScore = 0;
+  state.goal = 0;
+  state.axesLeft = 9999;
+  state.streak = 0;
+  if (state.cur) {
+    scene.remove(state.cur.g);
+    state.cur = null;
+  }
+  clearStuck();
+  state.aim = null;
+  stopReplay();
+  clearLastRec();
+  $('repBar').style.display = 'none';
+  $('rp').style.display = 'none';
+
+  state.tg.z = -18;
+  state.tg.t = 0;
+  state.tg.rs = state.tg.amp = state.tg.ampX = 0;
+  TR.rotation.z = 0;
+  setTargetRail(0, state.tg.z);
+  state.tgRecoil = 0;
+  state.tgWobble.amp = 0;
+  T.rotation.set(0, 0, 0);
+  standPost.rotation.set(0, 0, 0);
+  tgShakeFx.visible = false;
+  T.visible = standGrp.visible = false;
+  T.position.set(0, 1.9, -200);
+  standGrp.position.set(0, 0, -200.32);
+
+  state.lastSpin = '';
+  state.settle = 0;
+  const pi = $('pow')?.firstElementChild;
+  const ei = $('elv')?.firstElementChild;
+  if (pi) pi.style.height = '0%';
+  if (ei) ei.style.height = '0%';
+  startArcadeRun();
+  state.phase = 'play';
+  ov.classList.add('hide');
+  updHUD();
+}
+
+function endArcade() {
+  const ar = state.arcade;
+  ar.over = true;
+  stopReplay();
+  $('repBar').style.display = 'none';
+  state.phase = 'over';
+  state.streak = 0;
+  const isNewBest = commitArcadeBest();
+  updHUD();
+  show(
+    tr('timeUp'),
+    `⭐ ${tr('totalScore')}: ${state.score}` +
+      (isNewBest ? tr('newBest') : `\n🏆 ${tr('arcadeBest')}: ${ar.best}`) +
+      `\n💥 ${tr('targetsBroken')}: ${ar.broken}` +
+      (ar.bestThrow >= 2 ? `\n🎯 ${tr('bestMulti')}: x${ar.bestThrow}` : ''),
+    tr('restart'),
+    startArcade,
+    tr('mainMenu'),
+    showMenu
+  );
 }

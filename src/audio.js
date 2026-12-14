@@ -78,6 +78,16 @@ export const SFX = {
     tone('square', 900, 500, 0.12, 0.15);
     noise(0.05, 3000, 2000, 0.2);
   },
+  shatter: (streak = 1, gold = false) => {
+    noise(0.22, 4200, 900, 0.55);
+    tone('square', 1300, 420, 0.1, 0.12);
+    const semi = Math.min(Math.max(0, streak - 1), 8) * 2;
+    const f = (gold ? 880 : 587.33) * Math.pow(2, semi / 12);
+    tone('triangle', f, f * 1.02, 0.16, 0.26);
+    setTimeout(() => tone('sine', f * 1.5, f * 1.51, 0.2, 0.2), 55);
+    if (gold) setTimeout(() => tone('triangle', f * 2, f * 2.02, 0.24, 0.18), 120);
+  },
+  tick: () => tone('square', 1200, 1150, 0.05, 0.12),
   thud: () => tone('sine', 90, 40, 0.15, 0.5),
   woodHit: (vol = 0.6) => {
     tone('triangle', 160, 55, 0.12, 0.55 * vol);
