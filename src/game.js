@@ -12,6 +12,8 @@ import { refreshReadyAxe, shiftTrailPoint } from './render.js';
 const MAX_LEVEL = 10;
 // Màn 1-4 tăng dần 100/150/200/250; từ màn 5 trở đi chỉ cần 250 điểm là qua màn.
 const levelGoal = n => (n >= 5 ? 250 : 100 + 50 * (n - 1));
+// Khoảng cách bia (m) của từng màn — dùng chung cho startLevel và nhãn màn chơi.
+const levelDist = n => (n === 2 ? 18.9 + state.targetFrontZ : Math.min(12 + 3 * n, 32));
 
 // ================= ĐIỀU KHIỂN MÀN CHƠI =================
 export function clearStuck() {
@@ -44,7 +46,7 @@ export function startLevel(n) {
 
   setTargetModel(n);
   state.goal = levelGoal(n);
-  state.tg.z = n === 2 ? -(18.9 + state.targetFrontZ) : -Math.min(12 + 3 * n, 32);
+  state.tg.z = -levelDist(n);
   state.tg.t = 0;
   TR.rotation.z = 0;
   state.tg.rs = n < 2 ? 0 : (0.5 + 0.35 * (n - 2)) * (n % 2 ? 1 : -1);
@@ -72,7 +74,7 @@ export function startLevel(n) {
 }
 
 function levelTag(n) {
-  const dist = Math.min(12 + 3 * n, 32);
+  const dist = Math.round(levelDist(n));
   if (n === 1) return `${dist}m · ${tr('tagStatic')}`;
   if (n === 2) return `${dist}m · ${tr('tagSpin')}`;
   if (n === 3) return `${dist}m · ${tr('tagSpinV')}`;
@@ -390,7 +392,6 @@ export function update(dt) {
   }
 
   stepChips(dt);
-  state.shake = Math.max(0, state.shake - dt * 3);
 
   if (state.phase === 'play' && !state.cur && state.settle > 0) {
     state.settle -= dt;

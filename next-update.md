@@ -27,14 +27,14 @@ cụ thể là nhóm **ném rìu / ném dao**.
 | Điểm & combo | Vòng 100/50/25/10 + Bullseye +50, combo x1.5/x2, thưởng rìu thừa | Điểm theo số dao + combo | Không tính điểm chuẩn | Combo đơn giản |
 | Đồ họa | 3D toon-shader, đổ bóng, môi trường GLB, 3 mức Low/Med/High | 2D phẳng | 3D VR chân thực | 3D low-poly |
 | Chế độ chơi | Challenge (1–10) + Practice (chọn màn) | Endless + boss | Sandbox + mini-game | Endless |
-| Tính năng độc đáo | Photo Mode, Replay xuất `.webm`, camera theo rìu slow-motion (time dilation 0.42), chu kỳ ngày/đêm + 5 thời tiết, joystick cảm ứng | Không có | Không có | Không có |
+| Tính năng độc đáo | Photo Mode, Replay tua lại cú ném, camera theo rìu slow-motion (time dilation 0.42), chu kỳ ngày/đêm + 5 thời tiết, joystick cảm ứng | Không có | Không có | Không có |
 | Monetization | Không (offline, không quảng cáo/IAP) | Quảng cáo + IAP | Mua game | Quảng cáo + IAP |
 | Kỹ thuật | Sub-stepping, object pooling (giới hạn 5 rìu), vòng đời app (pause khi ẩn), Back button Android | – | – | – |
 
 ### Kết luận so sánh
 
 - **Mạnh hơn**: vật lý chiều sâu cao nhất trong nhóm casual (drag, angular impulse, kiểm tra góc lưỡi,
-  compound collider); giàu tính năng "pro" (Photo Mode, Replay xuất video, slow-motion, ngày/đêm + thời tiết);
+  compound collider); giàu tính năng "pro" (Photo Mode, Replay, slow-motion, ngày/đêm + thời tiết);
   offline 100% không quảng cáo/IAP; tiến trình màn có thiết kế thay vì endless vô hồn.
 - **Yếu hơn**: nhịp "hook" ngắn hạn kém Knife Hit (1 chạm, chết nhanh, retry tức thì) → dễ hết nội dung;
   chưa có meta-progression (skin/mở khóa/thành tựu); chỉ 1 địa điểm/bia; hiệu năng web phụ thuộc thiết bị.

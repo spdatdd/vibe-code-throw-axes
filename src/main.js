@@ -2,7 +2,7 @@ import { $, ov } from './constants.js';
 import { state } from './state.js';
 import { tr } from './i18n.js';
 import { fit, updateAtmosphere } from './scene.js';
-import { buildEnvironment, loadGLBs, setTargetModel, T } from './assets.js';
+import { buildEnvironment, loadGLBs, prebuildAxes, setTargetModel, T } from './assets.js';
 import { show, initComicIcons, updAxeBtn, updWeatherBtn } from './hud.js';
 import { bindReplayUI, getReplayState, stepReplay } from './replay.js';
 import { bindPhotoUI, togglePhoto } from './photo.js';
@@ -82,6 +82,7 @@ loadGLBs((done, total) => {
 })
   .then(() => {
     buildEnvironment();
+    prebuildAxes();
     buildHandModels();
     setTargetModel(1);
     loadScreen.classList.add('fade');

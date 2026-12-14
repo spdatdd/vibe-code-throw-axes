@@ -32,3 +32,7 @@ Lưu ý nếu cần tinh chỉnh thêm:
 - Khóa phiên bản `@capacitor/core`, `@capacitor/cli`, `@capacitor/android` (`^6.2.0`) và `@capacitor/app` (`^6.0.2`) trong `package.json`.
 - Thêm `scripts/generate-android-icons.py` để tự động tạo bộ Android launcher icon (`ic_launcher`, `ic_launcher_round`, `ic_launcher_foreground`, `ic_launcher_background.xml`) và tích hợp vào `Build_APK_ThichCamRiu.ipynb`.
 - Bổ sung xử lý vòng đời app trong `src/main.js` và `src/audio.js`: tự động pause game và `suspendAudio()` khi ẩn app (`visibilitychange`), hỗ trợ nút Back Android qua `@capacitor/app`.
+
+## 2026-12-12 — Nâng phiên bản build AAB lên 2.1
+- Cập nhật `Build_AAB_Release_AxeThrowing.ipynb`: `VERSION_NAME` `1.0.0` → `2.1`, `VERSION_CODE` `2` → `3` (Play yêu cầu versionCode tăng dần mỗi lần upload).
+- File AAB xuất ra tự đổi tên theo `VERSION_NAME`: `AxeThrowing-v2.1-release.aab`.

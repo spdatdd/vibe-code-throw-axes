@@ -10,7 +10,7 @@ Trò chơi ném rìu 3D offline sử dụng **Three.js (r128)**, mô hình `.glb
 - **Chu kỳ Ngày / Đêm & Thời tiết**: Chuyển đổi giữa Tự động, Ngày và Đêm (sao trời, lửa trại) cùng hiệu ứng thời tiết (nắng, mưa, tuyết).
 - **Camera theo rìu & Tự ném**: Theo dõi đường bay rìu ở chế độ slow-motion hoặc bật chế độ tự ném.
 - **Photo Mode**: Di chuyển camera tự do quanh sân đấu (hỗ trợ cả joystick cảm ứng trên mobile).
-- **Xem lại (Replay) & Lưu video**: Tua lại cú ném gần nhất, chỉnh tốc độ (`0.5x`, `1x`, `2x`) và xuất video `.webm` (lưu vào thư mục `video/` khi chạy qua `server.js`).
+- **Xem lại (Replay)** *(Dev mode)*: Tua lại cú ném gần nhất, kéo thanh thời gian và chỉnh tốc độ phát (`0.25x`, `0.5x`, `1x`).
 
 ## Cách chạy trên trình duyệt
 
@@ -65,7 +65,7 @@ cd android && ./gradlew assembleDebug
 ├── package.json                  # Scripts build & dependencies Capacitor
 ├── capacitor.config.json           # Cấu hình appId, appName và webDir (www)
 ├── Build_APK_AxeThrowing.ipynb   # Notebook Google Colab tự động build APK
-├── server.js                     # HTTP server tĩnh (cổng 8765) & API POST /save-video
+├── server.js                     # HTTP server tĩnh (cổng 8765)
 ├── ghi_chu_du_an.md              # Ghi chú lịch sử chỉnh sửa dự án
 ├── scripts/
 │   ├── prepare-web.mjs           # Đóng gói bản web sạch vào thư mục www/
@@ -86,7 +86,7 @@ cd android && ./gradlew assembleDebug
     ├── assets.js                 # Nạp GLB, tô màu đỉnh, tạo rìu, bia và môi trường
     ├── aim.js                    # Tính vector ngắm và tọa độ đầu lưỡi rìu
     ├── hud.js                    # Cập nhật HUD, overlay thông báo, popup điểm
-    ├── replay.js                 # Ghi frame, phát lại và xuất video .webm
+    ├── replay.js                 # Ghi frame và phát lại cú ném gần nhất
     ├── photo.js                  # Chế độ Photo Mode
     ├── render.js                 # Rìu trên tay, vệt bay, chấm ngắm và render khung hình
     ├── physics.js                # Logic ném, va chạm bia, cắm rìu và mảnh gỗ

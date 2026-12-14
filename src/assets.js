@@ -430,7 +430,12 @@ export function setHitboxVisible(v) {
   }
 }
 
-export function makeAxe(typeKey = AXE_TYPES[state.axeIdx].key) {
+// Cache mẫu rìu theo loại: dựng model (tô màu từng tam giác trên CPU) chỉ 1 lần,
+// các lần sau clone() dùng chung geometry & material → không giật khung khi ném, không rò rỉ bộ nhớ GPU.
+const axeTemplateCache = {};
+
+function getAxeTemplate(typeKey) {
+  if (axeTemplateCache[typeKey]) return axeTemplateCache[typeKey];
   const g = new THREE.Group();
   const m = buildBaseAxe(typeKey);
   enableShadow(m, true, false);
@@ -439,12 +444,25 @@ export function makeAxe(typeKey = AXE_TYPES[state.axeIdx].key) {
   // Màu theo chức năng: Đỏ = Lưỡi rìu (Hitbox cắm), Vàng = Cán/Thân (Bounce Box)
   const { bladeBoxes, bodyBox } = getAxeBounds(typeKey);
   const colLayer = new THREE.Group();
-  colLayer.visible = state.showHitbox;
   colLayer.userData = { isCollider: true };
   for (const bb of bladeBoxes) addBoxOverlay(colLayer, bb, 0xff3d5a);
   addBoxOverlay(colLayer, bodyBox, 0xffc400);
   g.add(colLayer);
 
+  axeTemplateCache[typeKey] = g;
+  return g;
+}
+
+/** Dựng sẵn mẫu cho mọi loại rìu (gọi lúc tải game) để lần ném đầu tiên không bị khựng. */
+export function prebuildAxes() {
+  for (const cfg of AXE_TYPES) getAxeTemplate(cfg.key);
+}
+
+export function makeAxe(typeKey = AXE_TYPES[state.axeIdx].key) {
+  const g = getAxeTemplate(typeKey).clone();
+  g.traverse(n => {
+    if (n.userData && n.userData.isCollider) n.visible = state.showHitbox;
+  });
   return g;
 }
 
