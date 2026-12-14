@@ -136,6 +136,12 @@ function aimShapePts(s, shape, out) {
   return minY;
 }
 
+/** Điểm (lx, ly) trên mặt bia có trúng cây rìu đang cắm sẵn không (rìu mới sẽ bị dội ra). */
+function hitsStuckAxe(lx, ly) {
+  for (const o of state.stuck) if (Math.hypot(o.lx - lx, o.ly - ly) < 0.18) return true;
+  return false;
+}
+
 /** Góc lưỡi rìu khi chạm bia có đủ để cắm vào không (giống điều kiện okAng trong stepAxe). */
 function aimStickAngle(typeKey, th) {
   if (typeKey === 'axe_double') return Math.abs(Math.sin(th)) > 0.12 || Math.cos(th) > -0.25;
@@ -238,15 +244,15 @@ function updateAimDots(a, effMass, cfg) {
         } else {
           hx = s.p.x; hy = s.p.y;
         }
-        if (minBladeZ < Infinity && aimStickAngle(typeKey, s.th)) {
+        // Toạ độ trên mặt bia (bia có thể xoay), giống stepAxe
+        const lx = (hx - T.position.x) * cR + (hy - T.position.y) * sR;
+        const ly = -(hx - T.position.x) * sR + (hy - T.position.y) * cR;
+        if (minBladeZ < Infinity && aimStickAngle(typeKey, s.th) && !hitsStuckAxe(lx, ly)) {
           const dT = Math.hypot(hx - T.position.x, hy - T.position.y);
           landKind = dT <= 0.17 ? 'bull' : 'target';
         } else {
-          landKind = 'bounce'; // cán chạm bia hoặc sai góc: rìu bị dội ra
+          landKind = 'bounce'; // cán chạm bia, sai góc, hoặc trúng rìu đang cắm: rìu bị dội ra
         }
-        // Bia có thể nghiêng/xoay: giữ điểm trong mặt bia như stick()
-        const lx = (hx - T.position.x) * cR + (hy - T.position.y) * sR;
-        const ly = -(hx - T.position.x) * sR + (hy - T.position.y) * cR;
         landX = T.position.x + lx * cR - ly * sR;
         landY = T.position.y + lx * sR + ly * cR;
         landZ = hitZ + 0.04;
@@ -285,7 +291,7 @@ function updateAimDots(a, effMass, cfg) {
   }
 
   const stepLen = Math.max(0.75, distToTarget * 0.058);
-  const phase = (state.time * 2.0) % 1;
+  const phase = (state.time * 1.2) % 1;
   let segIdx = 0;
   let dotCount = 0;
 
@@ -302,7 +308,7 @@ function updateAimDots(a, effMass, cfg) {
 
     const u = s / totalS;
     const fadeIn = smoothstep(0.35 * stepLen, 1.35 * stepLen, s);
-    const fadeOut = 1 - smoothstep(0.45, 1.0, u);
+    const fadeOut = 1 - smoothstep(0.6, 1.0, u);
     const alpha = fadeIn * fadeOut * 0.96;
     if (alpha < 0.02) continue;
 
@@ -345,21 +351,34 @@ function updateAimDots(a, effMass, cfg) {
   aimDotGeo.setDrawRange(0, dotCount * 6);
   aimDotsMesh.visible = true;
 
+  // Màu chấm báo trước kết quả: xanh trúng, vàng hồng tâm (Arcade), đỏ trượt / dội ra
+  const hitTarget = landKind === 'target' || landKind === 'bull';
+  const outCol = landKind === 'bull' && arcade ? 0xffd23f : hitTarget ? 0x4ade80 : 0xff6b4a;
+  aimDotsMesh.material.uniforms.uOutcome.value.setHex(outCol);
+  aimDotsMesh.material.uniforms.uOutcomeAmt.value = 1;
+
   // Cập nhật vòng tâm 3D tại điểm rơi/chạm dự đoán
-  if (landKind === 'target' || landKind === 'bull') {
-    aimMarkerMesh.position.set(landX, landY, landZ);
+  aimMarkerMat.uniforms.uTime.value = state.time;
+  if (hitTarget || landKind === 'bounce') {
+    if (arcade) {
+      aimMarkerMesh.position.set(landX, landY, landZ);
+      aimMarkerMesh.scale.setScalar(landKind === 'bull' ? 0.23 : 0.26);
+      aimMarkerMat.uniforms.uSoft.value = 0;
+    } else {
+      // Classic: vùng sai số — chỉ biết đại khái chỗ trúng. Lực càng gần tối đa vùng càng rộng,
+      // tâm vùng trôi chậm quanh điểm chạm thật để không lộ đúng vị trí
+      const R = 0.34 + 0.36 * smoothstep(0.55, 1.0, a.p);
+      const t = state.time;
+      aimMarkerMesh.position.set(
+        landX + R * 0.42 * Math.sin(t * 0.83 + 1.7),
+        landY + R * 0.42 * Math.sin(t * 0.61 + 0.4),
+        landZ
+      );
+      aimMarkerMesh.scale.setScalar(R);
+      aimMarkerMat.uniforms.uSoft.value = 1;
+    }
     aimMarkerMesh.rotation.set(0, 0, 0);
-    aimMarkerMesh.scale.setScalar(landKind === 'bull' ? 0.23 : 0.26);
-    aimMarkerMat.uniforms.uColor.value.setHex(landKind === 'bull' ? 0xffd23f : 0x4ade80);
-    aimMarkerMat.uniforms.uTime.value = state.time;
-    aimMarkerMesh.visible = true;
-  } else if (landKind === 'bounce') {
-    // Chạm bia nhưng không cắm được (cán hoặc sai góc)
-    aimMarkerMesh.position.set(landX, landY, landZ);
-    aimMarkerMesh.rotation.set(0, 0, 0);
-    aimMarkerMesh.scale.setScalar(0.26);
-    aimMarkerMat.uniforms.uColor.value.setHex(0xff6b4a);
-    aimMarkerMat.uniforms.uTime.value = state.time;
+    aimMarkerMat.uniforms.uColor.value.setHex(outCol);
     aimMarkerMesh.visible = true;
   } else if (landKind === 'ground') {
     aimMarkerMesh.position.set(landX, landY, landZ);
@@ -367,15 +386,109 @@ function updateAimDots(a, effMass, cfg) {
     const camDist = Math.hypot(landX - cam.position.x, landY - cam.position.y, landZ - cam.position.z);
     aimMarkerMesh.scale.setScalar(Math.min(0.68, 0.24 + camDist * 0.013));
     aimMarkerMat.uniforms.uColor.value.setHex(0xff6b4a);
-    aimMarkerMat.uniforms.uTime.value = state.time;
+    aimMarkerMat.uniforms.uSoft.value = 0;
     aimMarkerMesh.visible = true;
   } else {
     aimMarkerMesh.visible = false;
   }
 }
 
+/** Đầu lưỡi rìu (cùng công thức tipOf), không cấp phát. */
+const _bandTip = { x: 0, y: 0, z: 0 };
+function aimTipOf(s, ty, tz) {
+  const c = Math.cos(s.th);
+  const sn = Math.sin(s.th);
+  const ly = ty * c + tz * sn;
+  const lz = ty * sn - tz * c;
+  const psi = Math.atan2(-s.v.x, -s.v.z);
+  _bandTip.x = s.p.x + lz * Math.sin(psi);
+  _bandTip.y = s.p.y + ly;
+  _bandTip.z = s.p.z + lz * Math.cos(psi);
+}
+
+// Dải lực trúng bia trên thanh lực: thử nhanh nhiều mức lực với hướng ngắm hiện tại
+const BAND_SAMPLES = 25;
+const _bandHit = new Uint8Array(BAND_SAMPLES);
+const _band = { p: new THREE.Vector3(), v: new THREE.Vector3(), th: 0, sp: 0 };
+
+/** Lực p (0..1) với hướng ngắm (dx, dy) có cắm vào bia không. Mô phỏng nhanh theo đầu lưỡi rìu. */
+function bandSampleHits(dx, dy, p, effMass, cfg, arcade, hitZ) {
+  const a = aimVec(dx, dy, p, effMass);
+  const s = _band;
+  s.p.copy(ORIGIN);
+  s.v.copy(a.v);
+  s.th = 0.9;
+  s.sp = launchSpin(a, effMass);
+  aimTipOf(s, cfg.tipY, cfg.tipZ);
+  for (let i = 0; i < MAX_SIM_STEPS; i++) {
+    const px = _bandTip.x, py = _bandTip.y, pz = _bandTip.z;
+    flightStep(s, FLIGHT_H, state.phys.grav, state.phys.drag, effMass);
+    aimTipOf(s, cfg.tipY, cfg.tipZ);
+    if (arcade) {
+      if (arcadeAimHit(px, py, pz, _bandTip.x, _bandTip.y, _bandTip.z)) return true;
+      if (_bandTip.z < hitZ - 1) return false;
+    } else if (pz > hitZ && _bandTip.z <= hitZ) {
+      const f = (pz - hitZ) / (pz - _bandTip.z);
+      const hx = px + (_bandTip.x - px) * f;
+      const hy = py + (_bandTip.y - py) * f;
+      if (Math.hypot(hx - T.position.x, hy - T.position.y) > TR_R * 0.92 || !aimStickAngle(cfg.key, s.th)) return false;
+      const cR = Math.cos(TR.rotation.z), sR = Math.sin(TR.rotation.z);
+      const lx = (hx - T.position.x) * cR + (hy - T.position.y) * sR;
+      const ly = -(hx - T.position.x) * sR + (hy - T.position.y) * cR;
+      return !hitsStuckAxe(lx, ly);
+    }
+    if (s.p.y < 0.05 || _bandTip.y < 0.05) return false;
+  }
+  return false;
+}
+
+let bandKey = '';
+function updatePowerBand(dx, dy, effMass, cfg) {
+  const arcade = state.gameMode === 'arcade';
+  const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
+  for (let i = 0; i < BAND_SAMPLES; i++) {
+    _bandHit[i] = bandSampleHits(dx, dy, i / (BAND_SAMPLES - 1), effMass, cfg, arcade, hitZ) ? 1 : 0;
+  }
+  // Lấy đoạn liên tục dài nhất các mức lực trúng bia
+  let bestLo = -1, bestHi = -1;
+  for (let i = 0; i < BAND_SAMPLES; i++) {
+    if (!_bandHit[i]) continue;
+    let j = i;
+    while (j + 1 < BAND_SAMPLES && _bandHit[j + 1]) j++;
+    if (j - i > bestHi - bestLo) { bestLo = i; bestHi = j; }
+    i = j;
+  }
+  let key = 'none';
+  if (bestLo >= 0) {
+    const step = 1 / (BAND_SAMPLES - 1);
+    const lo = Math.max(0, bestLo * step - step * 0.5);
+    const hi = Math.min(1, bestHi * step + step * 0.5);
+    key = (lo * 100).toFixed(1) + '|' + ((hi - lo) * 100).toFixed(1);
+  }
+  if (key === bandKey) return;
+  bandKey = key;
+  if (key === 'none') {
+    powBand.style.display = 'none';
+  } else {
+    const [b, h] = key.split('|');
+    powBand.style.display = 'block';
+    powBand.style.bottom = b + '%';
+    powBand.style.height = h + '%';
+  }
+}
+
+function hidePowerBand() {
+  if (bandKey !== 'none') {
+    bandKey = 'none';
+    powBand.style.display = 'none';
+  }
+}
+
 const pow = $('pow');
 const pi = pow.firstElementChild;
+const powBand = document.createElement('b');
+powBand.className = 'pow-band';
+pow.appendChild(powBand);
 const elv = $('elv');
 const ei = elv.firstElementChild;
 const spinInfo = $('spinInfo');
@@ -603,6 +716,7 @@ export function render() {
     const a = aimVec(state.aim.dx, state.aim.dy, state.aim.hold, effMass);
     cam.rotation.set(0, -a.yaw * 0.5, 0, 'YXZ');
     updateAimDots(a, effMass, cfg);
+    updatePowerBand(state.aim.dx, state.aim.dy, effMass, cfg);
     pi.style.height = a.p * 100 + '%';
     pi.style.background = powColor(a.p);
     ei.style.height = a.el * 100 + '%';
@@ -618,6 +732,7 @@ export function render() {
     }
   } else {
     hideAimDots();
+    hidePowerBand();
     if (state.autoThrow) {
       on = true;
       if (state.thr) {

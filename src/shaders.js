@@ -173,6 +173,11 @@ export function createTrailMaterial() {
 /** Tạo ShaderMaterial cho các chấm quỹ đạo dự đoán kiểu truyện tranh (billboard tròn, viền mực đen, cel-shaded, mờ dần). */
 export function createAimDotMaterial() {
   return new THREE.ShaderMaterial({
+    uniforms: {
+      // Màu báo kết quả (xanh trúng / vàng hồng tâm / đỏ trượt), uOutcomeAmt = 0 thì giữ màu gốc
+      uOutcome: { value: new THREE.Color(0x4ade80) },
+      uOutcomeAmt: { value: 0 }
+    },
     transparent: true,
     depthWrite: false,
     depthTest: true,
@@ -194,6 +199,8 @@ export function createAimDotMaterial() {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform vec3 uOutcome;
+      uniform float uOutcomeAmt;
       varying vec2 vCorner;
       varying float vAlpha;
       varying float vProgress;
@@ -201,12 +208,15 @@ export function createAimDotMaterial() {
         float r = length(vCorner);
         if (r > 1.0 || vAlpha < 0.01) discard;
 
-        // Khử răng cưa mép ngoài + viền mực đen sắc nét kiểu comic
+        // Khử răng cưa mép ngoài + viền mực đen comic, dày dần về cuối vệt để chấm nhỏ vẫn rõ
         float edgeAA = 1.0 - smoothstep(0.86, 1.0, r);
-        float inkMask = smoothstep(0.68, 0.78, r);
+        float inkMask = smoothstep(0.68 - 0.16 * vProgress, 0.78 - 0.14 * vProgress, r);
 
         // Lõi cel-shaded chuyển sắc nhẹ từ trắng kem -> xanh sáng theo chiều dài quỹ đạo
         vec3 baseCol = mix(vec3(1.0, 0.99, 0.92), vec3(0.76, 0.93, 1.0), vProgress);
+        // Nhuộm dần sang màu kết quả về phía cuối vệt
+        float tint = smoothstep(0.1, 0.75, vProgress) * 0.85 * uOutcomeAmt;
+        baseCol = mix(baseCol, uOutcome, tint);
         float shade = step(0.16, vCorner.x * 0.65 - vCorner.y * 0.75);
         vec3 bodyCol = mix(baseCol, baseCol * vec3(0.80, 0.88, 0.97), shade * 0.55);
 
@@ -230,7 +240,9 @@ export function createAimMarkerMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new THREE.Color(0x4ade80) }
+      uColor: { value: new THREE.Color(0x4ade80) },
+      // 0 = vòng tâm chính xác, 1 = vùng sai số mờ (không có tâm)
+      uSoft: { value: 0 }
     },
     transparent: true,
     depthWrite: false,
@@ -247,6 +259,7 @@ export function createAimMarkerMaterial() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uColor;
+      uniform float uSoft;
       varying vec2 vUv;
 
       void main() {
@@ -294,6 +307,18 @@ export function createAimMarkerMaterial() {
         vec3 finalCol = mix(uColor, inkCol, clamp(inkMask, 0.0, 1.0));
         finalCol = mix(finalCol, coreCol, clamp(fillMask, 0.0, 1.0));
 
+        // Vùng sai số: đĩa mờ loang dần ra mép + vòng nét đứt xoay chậm, không lộ tâm
+        float rr = length(p);
+        float softDisc = (1.0 - smoothstep(0.15, 0.95, rr)) * 0.42;
+        float dashA = atan(p.y, p.x) + uTime * 0.6;
+        float dash = smoothstep(-0.15, 0.15, sin(dashA * 10.0));
+        float ringInkS = smoothstep(0.70, 0.74, rr) * (1.0 - smoothstep(0.93, 0.97, rr)) * dash;
+        float ringCoreS = smoothstep(0.75, 0.78, rr) * (1.0 - smoothstep(0.88, 0.91, rr)) * dash;
+        float softAlpha = max(softDisc, ringInkS * 0.95);
+        vec3 softCol = mix(uColor, vec3(0.07, 0.08, 0.13), ringInkS * (1.0 - ringCoreS));
+        finalCol = mix(finalCol, softCol, uSoft);
+        totalAlpha = mix(totalAlpha, softAlpha, uSoft);
+        if (totalAlpha < 0.02) discard;
         gl_FragColor = vec4(finalCol, totalAlpha);
       }
     `
