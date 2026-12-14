@@ -11,8 +11,8 @@ import { refreshReadyAxe, shiftTrailPoint } from './render.js';
 import { arcadeThrowDone, clearArcade, commitArcadeBest, startArcadeRun, updateArcade } from './arcade.js';
 
 const MAX_LEVEL = 10;
-// Màn 1-4 tăng dần 100/150/200/250; từ màn 5 trở đi chỉ cần 250 điểm là qua màn.
-const levelGoal = n => (n >= 5 ? 250 : 100 + 50 * (n - 1));
+// Màn 1-4 tăng dần 100/150/200/250; màn 5 cần 200 điểm, từ màn 6 trở đi chỉ cần 150.
+const levelGoal = n => (n >= 6 ? 150 : n >= 5 ? 200 : 100 + 50 * (n - 1));
 // Khoảng cách bia (m) của từng màn — dùng chung cho startLevel và nhãn màn chơi.
 const levelDist = n => (n === 2 ? 18.9 + state.targetFrontZ
   : n === 4 ? 21.9 + state.targetFrontZ
