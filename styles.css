@@ -164,21 +164,6 @@ canvas {
 
 #elv i { background: linear-gradient(180deg, #7be0ff, #2ca3eb); }
 
-/* Dải lực trúng bia: thả tay khi vạch lực nằm trong dải xanh */
-#pow .pow-band {
-  display: none;
-  position: absolute;
-  left: 0;
-  right: 0;
-  box-sizing: border-box;
-  border-top: 2px solid #4ade80;
-  border-bottom: 2px solid #4ade80;
-  background: rgba(74, 222, 128, 0.22);
-  box-shadow: 0 0 0 1px rgba(17, 19, 28, 0.6);
-  z-index: 2;
-  pointer-events: none;
-}
-
 /* Arcade: vạch ngưỡng siêu lực (85%) trên thanh lực */
 body.arcade-on #pow::after {
   content: '';

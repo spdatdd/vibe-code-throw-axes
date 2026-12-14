@@ -393,102 +393,8 @@ function updateAimDots(a, effMass, cfg) {
   }
 }
 
-/** Đầu lưỡi rìu (cùng công thức tipOf), không cấp phát. */
-const _bandTip = { x: 0, y: 0, z: 0 };
-function aimTipOf(s, ty, tz) {
-  const c = Math.cos(s.th);
-  const sn = Math.sin(s.th);
-  const ly = ty * c + tz * sn;
-  const lz = ty * sn - tz * c;
-  const psi = Math.atan2(-s.v.x, -s.v.z);
-  _bandTip.x = s.p.x + lz * Math.sin(psi);
-  _bandTip.y = s.p.y + ly;
-  _bandTip.z = s.p.z + lz * Math.cos(psi);
-}
-
-// Dải lực trúng bia trên thanh lực: thử nhanh nhiều mức lực với hướng ngắm hiện tại
-const BAND_SAMPLES = 25;
-const _bandHit = new Uint8Array(BAND_SAMPLES);
-const _band = { p: new THREE.Vector3(), v: new THREE.Vector3(), th: 0, sp: 0 };
-
-/** Lực p (0..1) với hướng ngắm (dx, dy) có cắm vào bia không. Mô phỏng nhanh theo đầu lưỡi rìu. */
-function bandSampleHits(dx, dy, p, effMass, cfg, arcade, hitZ) {
-  const a = aimVec(dx, dy, p, effMass);
-  const s = _band;
-  s.p.copy(ORIGIN);
-  s.v.copy(a.v);
-  s.th = 0.9;
-  s.sp = launchSpin(a, effMass);
-  aimTipOf(s, cfg.tipY, cfg.tipZ);
-  for (let i = 0; i < MAX_SIM_STEPS; i++) {
-    const px = _bandTip.x, py = _bandTip.y, pz = _bandTip.z;
-    flightStep(s, FLIGHT_H, state.phys.grav, state.phys.drag, effMass);
-    aimTipOf(s, cfg.tipY, cfg.tipZ);
-    if (arcade) {
-      if (arcadeAimHit(px, py, pz, _bandTip.x, _bandTip.y, _bandTip.z)) return true;
-      if (_bandTip.z < hitZ - 1) return false;
-    } else if (pz > hitZ && _bandTip.z <= hitZ) {
-      const f = (pz - hitZ) / (pz - _bandTip.z);
-      const hx = px + (_bandTip.x - px) * f;
-      const hy = py + (_bandTip.y - py) * f;
-      if (Math.hypot(hx - T.position.x, hy - T.position.y) > TR_R * 0.92 || !aimStickAngle(cfg.key, s.th)) return false;
-      const cR = Math.cos(TR.rotation.z), sR = Math.sin(TR.rotation.z);
-      const lx = (hx - T.position.x) * cR + (hy - T.position.y) * sR;
-      const ly = -(hx - T.position.x) * sR + (hy - T.position.y) * cR;
-      return !hitsStuckAxe(lx, ly);
-    }
-    if (s.p.y < 0.05 || _bandTip.y < 0.05) return false;
-  }
-  return false;
-}
-
-let bandKey = '';
-function updatePowerBand(dx, dy, effMass, cfg) {
-  const arcade = state.gameMode === 'arcade';
-  const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
-  for (let i = 0; i < BAND_SAMPLES; i++) {
-    _bandHit[i] = bandSampleHits(dx, dy, i / (BAND_SAMPLES - 1), effMass, cfg, arcade, hitZ) ? 1 : 0;
-  }
-  // Lấy đoạn liên tục dài nhất các mức lực trúng bia
-  let bestLo = -1, bestHi = -1;
-  for (let i = 0; i < BAND_SAMPLES; i++) {
-    if (!_bandHit[i]) continue;
-    let j = i;
-    while (j + 1 < BAND_SAMPLES && _bandHit[j + 1]) j++;
-    if (j - i > bestHi - bestLo) { bestLo = i; bestHi = j; }
-    i = j;
-  }
-  let key = 'none';
-  if (bestLo >= 0) {
-    const step = 1 / (BAND_SAMPLES - 1);
-    const lo = Math.max(0, bestLo * step - step * 0.5);
-    const hi = Math.min(1, bestHi * step + step * 0.5);
-    key = (lo * 100).toFixed(1) + '|' + ((hi - lo) * 100).toFixed(1);
-  }
-  if (key === bandKey) return;
-  bandKey = key;
-  if (key === 'none') {
-    powBand.style.display = 'none';
-  } else {
-    const [b, h] = key.split('|');
-    powBand.style.display = 'block';
-    powBand.style.bottom = b + '%';
-    powBand.style.height = h + '%';
-  }
-}
-
-function hidePowerBand() {
-  if (bandKey !== 'none') {
-    bandKey = 'none';
-    powBand.style.display = 'none';
-  }
-}
-
 const pow = $('pow');
 const pi = pow.firstElementChild;
-const powBand = document.createElement('b');
-powBand.className = 'pow-band';
-pow.appendChild(powBand);
 const elv = $('elv');
 const ei = elv.firstElementChild;
 const spinInfo = $('spinInfo');
@@ -716,7 +622,6 @@ export function render() {
     const a = aimVec(state.aim.dx, state.aim.dy, state.aim.hold, effMass);
     cam.rotation.set(0, -a.yaw * 0.5, 0, 'YXZ');
     updateAimDots(a, effMass, cfg);
-    updatePowerBand(state.aim.dx, state.aim.dy, effMass, cfg);
     pi.style.height = a.p * 100 + '%';
     pi.style.background = powColor(a.p);
     ei.style.height = a.el * 100 + '%';
@@ -732,7 +637,6 @@ export function render() {
     }
   } else {
     hideAimDots();
-    hidePowerBand();
     if (state.autoThrow) {
       on = true;
       if (state.thr) {
