@@ -1,9 +1,10 @@
 import { AXE_TYPES, TR_R } from './constants.js';
 import { state } from './state.js';
-import { scene, cam, bonfires, terrainShaderUniforms } from './scene.js';
-import { createStoneTexture, createTargetTexture, createWoodTexture } from './textures.js';
-import { addToonOutline, makeToonMaterial, patchGrassWindShader, patchTreeWindShader } from './shaders.js';
+import { R, scene, cam, bonfires, terrainShaderUniforms } from './scene.js';
+import { createStoneTexture, createWoodTexture } from './textures.js';
+import { makeToonMaterial } from './shaders.js';
 import { MeshoptDecoder } from './meshopt_decoder.module.js';
+import { GRASS_BILLBOARDS, TREE_BILLBOARDS, createTreeBillboardMesh } from './forest.js';
 
 // ================= TẢI MODEL GLB TỪ ASSETS =================
 export const ASSETS = {};
@@ -191,13 +192,10 @@ export function loadGLBs(onProgress) {
     axe: 'assets/model/axe.glb',
     axe_double: 'assets/model/axe_double.glb',
     axe_tomahawk: 'assets/model/axe_tomahawk.glb',
-    target: 'assets/model/target.glb',
-    target_stump: 'assets/model/target_stump.glb',
+    target_real: 'assets/model/target_real.glb',
+    target_stump_real: 'assets/model/target_stump_real.glb',
     target_stand: 'assets/model/target_stand.glb',
-    pine_tree_1: 'assets/model/pine_tree_1.glb',
-    pine_tree_2: 'assets/model/pine_tree_2.glb',
-    fence_rock: 'assets/model/fence_rock.glb',
-    grass_clump: 'assets/model/meshy-grass-clump.glb'
+    rocks_real: 'assets/model/rocks_real.glb'
   };
   const entries = Object.entries(files);
   let done = 0;
@@ -258,8 +256,140 @@ function buildBaseAxe(typeKey) {
     }
     return isBladePoint(typeKey, v.x, v.y, v.z) ? 0x6e7e8e : isMetal(v) ? 0x4b5563 : v.z > 0.18 ? 0x422410 : 0x8c592e;
   }, 0x0a0e14, true, isMetal, isEdge);
+  applyRealAxeMaterials(m);
   m.position.z = AXE_PIVOT_Z;
   return m;
+}
+
+// ===== Rìu chân thực: giữ nguyên hình khối (va chạm/điểm cắm không đổi), chỉ thay bề mặt =====
+// Thép rèn + gỗ sồi thật (assets/axe, sinh bởi .claude/skills/realistic-target/scripts/make_axe_textures.py).
+// Kim loại cần ảnh môi trường để phản chiếu: dựng 1 bầu trời gradient nhỏ rồi lọc PMREM, chỉ dùng cho rìu.
+let realAxeMats = null;
+function getRealAxeMats() {
+  if (realAxeMats) return realAxeMats;
+  const loader = new THREE.TextureLoader();
+  const tex = file => {
+    const t = loader.load(`assets/axe/${file}.webp`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  };
+  const envScene = new THREE.Scene();
+  const envGeo = new THREE.SphereGeometry(10, 32, 16);
+  const envCol = [];
+  const ep = envGeo.attributes.position;
+  for (let i = 0; i < ep.count; i++) {
+    const y = ep.getY(i) / 10;
+    // trời xanh sáng ở trên, chân trời trắng ấm, mặt đất rừng nâu xanh ở dưới
+    const c = y > 0
+      ? new THREE.Color(0.95, 0.95, 0.92).lerp(new THREE.Color(0.45, 0.62, 0.9), Math.pow(y, 0.6))
+      : new THREE.Color(0.6, 0.6, 0.5).lerp(new THREE.Color(0.16, 0.2, 0.1), Math.pow(-y, 0.5));
+    envCol.push(c.r, c.g, c.b);
+  }
+  envGeo.setAttribute('color', new THREE.Float32BufferAttribute(envCol, 3));
+  envScene.add(new THREE.Mesh(envGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const sunSpot = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 5.5, 4.5) }));
+  sunSpot.position.set(-5, 7, 4);
+  envScene.add(sunSpot);
+  const pmrem = new THREE.PMREMGenerator(R);
+  const envMap = pmrem.fromScene(envScene, 0.02).texture;
+  pmrem.dispose();
+
+  const steelMap = tex('steel_color');
+  const steelNor = tex('steel_normal');
+  realAxeMats = {
+    edge: new THREE.MeshStandardMaterial({
+      map: steelMap, normalMap: steelNor, normalScale: new THREE.Vector2(0.25, 0.25),
+      color: new THREE.Color(1.9, 1.9, 1.95), metalness: 1, roughness: 0.18, envMap, envMapIntensity: 1.2
+    }),
+    metal: new THREE.MeshStandardMaterial({
+      map: steelMap, normalMap: steelNor, normalScale: new THREE.Vector2(0.8, 0.8),
+      color: new THREE.Color(1.15, 1.15, 1.2), metalness: 0.9, roughness: 0.48, envMap, envMapIntensity: 1.0
+    }),
+    // Màu đỉnh (nâu gỗ / chuôi sẫm) nhân với ảnh vân gỗ sồi sáng màu
+    wood: new THREE.MeshStandardMaterial({
+      map: tex('wood_color'), normalMap: tex('wood_normal'), normalScale: new THREE.Vector2(0.6, 0.6),
+      vertexColors: true, color: new THREE.Color(0.82, 0.68, 0.58), metalness: 0, roughness: 0.62, envMap, envMapIntensity: 0.35
+    })
+  };
+  return realAxeMats;
+}
+
+/** Thay vật liệu hoạt hình của rìu bằng vật liệu PBR, chiếu lại UV theo hộp để texture không bị kéo giãn. */
+function applyRealAxeMaterials(root) {
+  const mats = getRealAxeMats();
+  root.updateMatrixWorld(true);
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const nrm = new THREE.Vector3();
+  root.traverse(n => {
+    if (!n.isMesh || !n.geometry || !Array.isArray(n.material)) return;
+    const g = n.geometry;
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    // nhóm 0 = mép lưỡi, 1 = thép, 2 = gỗ (xem colorByPart)
+    const groupOf = i => {
+      for (const gr of g.groups) if (i >= gr.start && i < gr.start + gr.count) return gr.materialIndex;
+      return 2;
+    };
+    for (let i = 0; i < pos.count; i += 3) {
+      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, i + k).applyMatrix4(n.matrixWorld);
+      nrm.crossVectors(e1.subVectors(v[1], v[0]), e2.subVectors(v[2], v[0]));
+      const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
+      const wood = groupOf(i) === 2;
+      // gỗ: thớ chạy dọc cán (trục z); thép: 1 lần lặp texture ~ 0.3 m
+      const k = wood ? 2.2 : 3.2;
+      for (let j = 0; j < 3; j++) {
+        const p = v[j];
+        let a, b;
+        if (wood) {
+          a = p.z * k * 0.5;
+          b = (ax > ay ? p.y : p.x) * k * 2;
+        } else if (ax >= ay && ax >= az) { a = p.z * k; b = p.y * k; }
+        else if (ay >= az) { a = p.z * k; b = p.x * k; }
+        else { a = p.x * k; b = p.y * k; }
+        uv.setXY(i + j, a, b);
+      }
+    }
+    uv.needsUpdate = true;
+    smoothNormals(g, groupOf, Math.cos(THREE.MathUtils.degToRad(50)));
+    n.material = [mats.edge, mats.metal, mats.wood];
+  });
+}
+
+/** Làm mượt pháp tuyến của lưới không đánh chỉ số: gộp các đỉnh trùng vị trí cùng nhóm vật liệu, giữ cạnh gắt hơn ngưỡng. */
+function smoothNormals(g, groupOf, cosLimit) {
+  const pos = g.attributes.position;
+  const nor = g.attributes.normal;
+  const faceN = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
+    const fn = new THREE.Vector3().crossVectors(b.sub(a), c.sub(a));
+    faceN.push(fn.lengthSq() > 0 ? fn.normalize() : fn.set(0, 0, 1));
+  }
+  const buckets = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${groupOf(i)}_${Math.round(pos.getX(i) * 1e4)}_${Math.round(pos.getY(i) * 1e4)}_${Math.round(pos.getZ(i) * 1e4)}`;
+    let arr = buckets.get(key);
+    if (!arr) buckets.set(key, (arr = []));
+    arr.push(i);
+  }
+  const sum = new THREE.Vector3();
+  for (const arr of buckets.values()) {
+    for (const i of arr) {
+      const ni = faceN[(i / 3) | 0];
+      sum.set(0, 0, 0);
+      for (const j of arr) {
+        const nj = faceN[(j / 3) | 0];
+        if (ni.dot(nj) >= cosLimit) sum.add(nj);
+      }
+      sum.normalize();
+      nor.setXYZ(i, sum.x, sum.y, sum.z);
+    }
+  }
+  nor.needsUpdate = true;
 }
 
 const axeBoundsCache = {};
@@ -543,54 +673,58 @@ function offsetBox(b, pos) {
 
 let targetMeshes = [];
 
-const targetTex = createTargetTexture(TR_R);
 const woodTex = createWoodTexture('#633d1f');
 const ironTex = createStoneTexture('#6b7682');
+
+// Bia gỗ chân thực: khoanh gỗ dựng trong Blender (vỏ cây Poly Haven, mặt gỗ bake từ vân gỗ thật,
+// vòng điểm sơn đúng bán kính RINGS, vết rìu bổ). Model chỉ chứa hình khối + tên vật liệu,
+// texture nạp riêng ở đây để tấm gỗ và khúc gỗ dùng chung.
+let realTargetMats = null;
+function getRealTargetMats() {
+  if (realTargetMats) return realTargetMats;
+  const loader = new THREE.TextureLoader();
+  const tex = (file, repeat = false) => {
+    const t = loader.load(`assets/target/${file}.webp`);
+    t.anisotropy = 8;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  };
+  const faceNormal = tex('face_normal');
+  realTargetMats = {
+    tg_face: new THREE.MeshStandardMaterial({
+      map: tex('face_color'), normalMap: faceNormal, normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.82, metalness: 0
+    }),
+    tg_back: new THREE.MeshStandardMaterial({
+      map: tex('back_color'), normalMap: faceNormal, normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 0.88, metalness: 0
+    }),
+    tg_bark: new THREE.MeshStandardMaterial({
+      map: tex('bark_color', true), normalMap: tex('bark_normal', true), normalScale: new THREE.Vector2(1.2, 1.2),
+      roughness: 0.95, metalness: 0
+    })
+  };
+  return realTargetMats;
+}
 
 export function setTargetModel(lvlNum) {
   for (const m of targetMeshes) TR.remove(m);
   targetMeshes = [];
+  // Màn lẻ: tấm gỗ mỏng; màn chẵn: khúc gỗ dày (mặt trước nhô ra xa hơn)
   const useStump = lvlNum % 2 === 0;
   state.targetFrontZ = useStump ? 0.15 : 0.06;
-  const raw = useStump ? ASSETS.target_stump : ASSETS.target;
+  const raw = useStump ? ASSETS.target_stump_real : ASSETS.target_real;
+  // Đường kính model = 2*TR_R nên UV mặt bia khớp đúng bán kính vòng điểm trong RINGS
   const board = normModel(raw, TR_R * 2, { x: 0, y: 0, z: 0 }, false);
-  board.updateMatrixWorld(true);
-  const frontMat = makeToonMaterial({ map: targetTex });
-
+  const mats = getRealTargetMats();
   board.traverse(n => {
-    if (!n.isMesh || !n.geometry) return;
-    const g = n.geometry.index ? n.geometry.toNonIndexed() : n.geometry.clone();
-    g.computeVertexNormals();
-    const pos = g.attributes.position;
-    const nor = g.attributes.normal;
-    const uv = new Float32Array(pos.count * 2);
-    const v0 = new THREE.Vector3();
-    const v1 = new THREE.Vector3();
-    const v2 = new THREE.Vector3();
-    const vc = new THREE.Vector3();
-    const nm = new THREE.Vector3();
-    const maxR = useStump ? 1.02 : 1.12;
-    for (let i = 0; i < pos.count; i += 3) {
-      v0.fromBufferAttribute(pos, i).applyMatrix4(n.matrixWorld);
-      v1.fromBufferAttribute(pos, i + 1).applyMatrix4(n.matrixWorld);
-      v2.fromBufferAttribute(pos, i + 2).applyMatrix4(n.matrixWorld);
-      vc.copy(v0).add(v1).add(v2).multiplyScalar(1 / 3);
-      nm.fromBufferAttribute(nor, i);
-      const ok = nm.z > 0.55 && vc.z > 0 && Math.hypot(vc.x, vc.y) <= maxR;
-      const vs = [v0, v1, v2];
-      for (let k = 0; k < 3; k++) {
-        uv[(i + k) * 2] = ok ? vs[k].x / (TR_R * 2) + 0.5 : 0.02;
-        uv[(i + k) * 2 + 1] = ok ? vs[k].y / (TR_R * 2) + 0.5 : 0.02;
-      }
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    n.geometry = g;
-    n.material = frontMat;
+    if (!n.isMesh) return;
+    const name = n.material && n.material.name;
+    n.material = mats[name] || mats.tg_bark;
   });
 
   board.position.z = -0.08;
   enableShadow(board, true, true);
-  addToonOutline(board, 1.022);
   TR.add(board);
   targetMeshes.push(board);
 
@@ -727,23 +861,7 @@ export function buildEnvironment() {
   let s = 7;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
 
-  const extractTemplateParts = (raw, colorFn) => {
-    const proto = normModel(raw, 1, { x: 0, y: 0, z: 0 }, true);
-    proto.updateMatrixWorld(true);
-    colorByPart(proto, colorFn);
-    proto.updateMatrixWorld(true);
-    const parts = [];
-    proto.traverse(n => {
-      if (!n.isMesh || !n.geometry) return;
-      const g = n.geometry.clone();
-      g.applyMatrix4(n.matrixWorld);
-      parts.push({ geometry: g, material: n.material });
-    });
-    const baseBox = localBounds(proto);
-    return { parts, baseBox };
-  };
-
-  const transformedBounds = (baseBox, rotY, k) => {
+  const transformedBounds = (baseBox, rotY, k, ky = k) => {
     const c = Math.cos(rotY);
     const sn = Math.sin(rotY);
     const b = emptyBox();
@@ -752,22 +870,11 @@ export function buildEnvironment() {
         for (const bz of [baseBox.minZ, baseBox.maxZ]) {
           const rx = (bx * c + bz * sn) * k;
           const rz = (-bx * sn + bz * c) * k;
-          expandBox(b, rx, by * k, rz);
+          expandBox(b, rx, by * ky, rz);
         }
       }
     }
     return b;
-  };
-
-  const createInstGroup = (parts, count, castShadow, receiveShadow) => {
-    return parts.map(p => {
-      const inst = new THREE.InstancedMesh(p.geometry, p.material, count);
-      inst.castShadow = castShadow;
-      inst.receiveShadow = receiveShadow;
-      inst.frustumCulled = false;
-      scene.add(inst);
-      return inst;
-    });
   };
 
   const instPos = new THREE.Vector3();
@@ -776,11 +883,40 @@ export function buildEnvironment() {
   const instEuler = new THREE.Euler();
   const instMat = new THREE.Matrix4();
 
-  const rockTpl = extractTemplateParts(ASSETS.fence_rock, (v, nm, nx, ny) =>
-    ny > 0.55 && nm.y > 0.45 ? 0x587a42 : nx < 0.35 && ny > 0.45 ? 0x6e4726 : 0x737874
-  );
+  // Đá rêu chân thực: 6 hòn từ bộ Poly Haven "Rock Moss Set 01" (CC0), giảm còn ~1400 tam giác/hòn,
+  // dùng chung 1 texture màu + normal. Gốc toạ độ của mỗi hòn là mặt đất nên phần chân đá lún nhẹ xuống đất.
+  const rockMat = (() => {
+    const loader = new THREE.TextureLoader();
+    const map = loader.load('assets/rocks/rock_color.webp');
+    const normalMap = loader.load('assets/rocks/rock_normal.webp');
+    map.anisotropy = normalMap.anisotropy = 4;
+    return new THREE.MeshStandardMaterial({
+      map, normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92, metalness: 0,
+      color: new THREE.Color(0.98, 1.02, 1.04)
+    });
+  })();
+  const rockVariants = [];
+  ASSETS.rocks_real.updateMatrixWorld(true);
+  ASSETS.rocks_real.traverse(n => {
+    if (!n.isMesh || !n.geometry) return;
+    const g = n.geometry.clone();
+    g.applyMatrix4(n.matrixWorld);
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    const sz = new THREE.Vector3();
+    bb.getSize(sz);
+    const k = 1 / Math.max(sz.x, sz.y, sz.z);
+    g.translate(-(bb.min.x + bb.max.x) / 2, 0, -(bb.min.z + bb.max.z) / 2);
+    g.scale(k, k, k);
+    g.computeBoundingBox();
+    const b = g.boundingBox;
+    rockVariants.push({
+      geometry: g,
+      baseBox: { minX: b.min.x, maxX: b.max.x, minY: Math.max(0, b.min.y), maxY: b.max.y, minZ: b.min.z, maxZ: b.max.z },
+      items: []
+    });
+  });
   const ROCK_COUNT = 26;
-  const rockInsts = createInstGroup(rockTpl.parts, ROCK_COUNT, true, true);
   const rocks = [];
 
   for (let i = 0; i < ROCK_COUNT; i++) {
@@ -788,14 +924,14 @@ export function buildEnvironment() {
     const z = -rnd() * 88 + 2;
     const k = 1.1 + rnd() * 0.9;
     const rotY = rnd() * Math.PI * 2;
+    const v = rockVariants[i % rockVariants.length];
     instPos.set(x, 0, z);
     instEuler.set(0, rotY, 0);
     instQuat.setFromEuler(instEuler);
     instScale.setScalar(k);
-    instMat.compose(instPos, instQuat, instScale);
-    for (const inst of rockInsts) inst.setMatrixAt(i, instMat);
+    v.items.push(new THREE.Matrix4().compose(instPos, instQuat, instScale));
 
-    const lb = transformedBounds(rockTpl.baseBox, rotY, k);
+    const lb = transformedBounds(v.baseBox, rotY, k);
     const boxAnchor = new THREE.Group();
     boxAnchor.position.set(x, 0, z);
     addBoxOverlay(boxAnchor, lb, 0x9e7bff, true);
@@ -803,27 +939,46 @@ export function buildEnvironment() {
     ENV_COLLIDERS.push({ kind: 'rock', box: offsetBox(lb, boxAnchor.position) });
     rocks.push({ x, z });
   }
-  for (const inst of rockInsts) inst.instanceMatrix.needsUpdate = true;
+  for (const v of rockVariants) {
+    if (!v.items.length) continue;
+    const inst = new THREE.InstancedMesh(v.geometry, rockMat, v.items.length);
+    inst.castShadow = inst.receiveShadow = true;
+    inst.frustumCulled = false;
+    v.items.forEach((m, j) => inst.setMatrixAt(j, m));
+    inst.instanceMatrix.needsUpdate = true;
+    scene.add(inst);
+  }
 
-  const tree1Tpl = extractTemplateParts(ASSETS.pine_tree_1, (v, nm, nx, ny) => {
-    const r = Math.hypot(v.x, v.z);
-    if (ny < 0.26 && r < 0.14) return 0x5c381e;
-    return ny > 0.72 ? 0x4f8d44 : 0x3b6e32;
+  // Rừng nguyên sinh chân thực: cây Poly Haven render sẵn thành billboard (xem forest.js)
+  // h: chiều cao trong game (m); w: tỉ lệ xuất hiện
+  const SPECIES = TREE_BILLBOARDS.map(spec => {
+    const broad = spec.file === 'jacaranda';
+    return {
+      spec,
+      w: broad ? 0.7 : 1,
+      h: broad ? [16, 24] : [22, 38],
+      spawns: []
+    };
   });
-  const tree2Tpl = extractTemplateParts(ASSETS.pine_tree_2, (v, nm, nx, ny) => {
-    const r = Math.hypot(v.x, v.z);
-    if (ny < 0.26 && r < 0.14) return 0x5c381e;
-    return ny > 0.72 ? 0x4f8d44 : 0x2e5b2a;
-  });
+  const wSum = SPECIES.reduce((a, sp) => a + sp.w, 0);
+  const pickSpecies = () => {
+    let r = rnd() * wSum;
+    for (const sp of SPECIES) if ((r -= sp.w) <= 0) return sp;
+    return SPECIES[0];
+  };
 
-  const treeSpawns1 = [];
-  const treeSpawns2 = [];
   // Rừng dày bao quanh: cây dày đặc sát hai bên đường và cả phía sau người chơi, thưa dần ra xa
   const TREE_COUNT = 440;
   const placed = [];
   for (let tries = 0; placed.length < TREE_COUNT && tries < TREE_COUNT * 15; tries++) {
+    const sp = pickSpecies();
+    const height = sp.h[0] + rnd() * (sp.h[1] - sp.h[0]);
+    const s = height / sp.spec.h;
+    // Tán cây không được chìa vào vùng bia (|x| <= 3); cây tán rộng tự lùi ra xa đường
+    const halfW = sp.spec.w * s * 0.5;
+    const minAbsX = Math.max(6.2, 4.2 + halfW * 0.8);
     const side = rnd() < 0.5 ? -1 : 1;
-    const x = side * (6.2 + Math.pow(rnd(), 1.9) * 52);
+    const x = side * (minAbsX + Math.pow(rnd(), 1.9) * 52);
     const z = 38 - rnd() * 158;
     // Khoảng trống phía sau người chơi rộng hơn đường ném một chút để không che camera
     if (z > 2 && Math.abs(x) < 7.5) continue;
@@ -831,118 +986,61 @@ export function buildEnvironment() {
     if (placed.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
     if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 2.2)) continue;
     placed.push({ x, z });
-  }
-  for (const { x, z } of placed) {
-    const k = 3.6 + rnd() * 4.2;
-    const isTree1 = rnd() < 0.55;
-    const rotY = rnd() * Math.PI * 2;
-    const ph = rnd() * Math.PI * 2;
-    const sp = 0.9 + rnd() * 0.6;
-    (isTree1 ? treeSpawns1 : treeSpawns2).push({ x, z, k, rotY, ph, sp });
+    sp.spawns.push({ x, z, s, halfW });
   }
 
-  const tree1Insts = createInstGroup(tree1Tpl.parts, treeSpawns1.length, true, true);
-  const tree2Insts = createInstGroup(tree2Tpl.parts, treeSpawns2.length, true, true);
-  for (const inst of [...tree1Insts, ...tree2Insts]) {
-    patchTreeWindShader(inst.material, terrainShaderUniforms);
-  }
-
-  const registerTrees = (spawns, tpl, insts) => {
-    for (let i = 0; i < spawns.length; i++) {
-      const t = spawns[i];
+  for (const sp of SPECIES) {
+    if (!sp.spawns.length) continue;
+    const mesh = createTreeBillboardMesh(sp.spec, sp.spawns.length);
+    scene.add(mesh);
+    sp.spawns.forEach((t, i) => {
       instPos.set(t.x, 0, t.z);
-      instEuler.set(0, t.rotY, 0);
-      instQuat.setFromEuler(instEuler);
-      instScale.setScalar(t.k);
+      instQuat.identity();
+      instScale.setScalar(t.s);
       instMat.compose(instPos, instQuat, instScale);
-      for (const inst of insts) inst.setMatrixAt(i, instMat);
+      mesh.setMatrixAt(i, instMat);
 
-      const lb = transformedBounds(tpl.baseBox, t.rotY, t.k);
+      // Va chạm: hộp quanh thân và tán (thu hẹp vì ảnh có nhiều khoảng trống giữa cành)
+      const r = Math.max(0.6, t.halfW * 0.55);
+      const lb = { minX: -r, maxX: r, minY: 0, maxY: sp.spec.h * t.s, minZ: -r, maxZ: r };
       const boxAnchor = new THREE.Group();
       boxAnchor.position.set(t.x, 0, t.z);
       addBoxOverlay(boxAnchor, lb, 0x9e7bff, true);
       scene.add(boxAnchor);
       ENV_COLLIDERS.push({ kind: 'tree', box: offsetBox(lb, boxAnchor.position) });
-    }
-    for (const inst of insts) inst.instanceMatrix.needsUpdate = true;
-  };
-  registerTrees(treeSpawns1, tree1Tpl, tree1Insts);
-  registerTrees(treeSpawns2, tree2Tpl, tree2Insts);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }
 
-  // Bụi cỏ low-poly thấp phong cách Zelda BotW: 1 InstancedMesh duy nhất (18 tam giác/bụi), không đổ bóng, gió chạy trên GPU
+  // Cỏ dại chân thực: cụm cỏ Poly Haven render thành billboard (xem forest.js), 2 tam giác/bụi, gió chạy trên GPU
   {
-    const pos = [];
-    const blades = [
-      { ang: 0.0, ox: 0.0, oz: 0.0, h: 0.30, w: 0.09, lean: 0.06 },
-      { ang: 1.05, ox: 0.06, oz: 0.03, h: 0.24, w: 0.08, lean: 0.10 },
-      { ang: 2.1, ox: -0.05, oz: 0.05, h: 0.27, w: 0.085, lean: 0.09 },
-      { ang: 3.15, ox: -0.06, oz: -0.04, h: 0.22, w: 0.075, lean: 0.11 },
-      { ang: 4.2, ox: 0.04, oz: -0.06, h: 0.26, w: 0.08, lean: 0.08 },
-      { ang: 5.25, ox: 0.01, oz: 0.07, h: 0.21, w: 0.075, lean: 0.12 }
-    ];
-    for (const b of blades) {
-      const ca = Math.cos(b.ang);
-      const sa = Math.sin(b.ang);
-      const px = -sa;
-      const pz = ca;
-      const hw = b.w * 0.5;
-      const mw = b.w * 0.26;
-      const mh = b.h * 0.52;
-      const ml = b.lean * 0.35;
-      const x0 = b.ox - px * hw, z0 = b.oz - pz * hw;
-      const x1 = b.ox + px * hw, z1 = b.oz + pz * hw;
-      const mx0 = b.ox + ml * ca - px * mw, mz0 = b.oz + ml * sa - pz * mw;
-      const mx1 = b.ox + ml * ca + px * mw, mz1 = b.oz + ml * sa + pz * mw;
-      const tx = b.ox + b.lean * ca, tz = b.oz + b.lean * sa;
-      pos.push(
-        x0, 0, z0, x1, 0, z1, mx0, mh, mz0,
-        x1, 0, z1, mx1, mh, mz1, mx0, mh, mz0,
-        mx0, mh, mz0, mx1, mh, mz1, tx, b.h, tz
-      );
-    }
-    const grassGeo = new THREE.BufferGeometry();
-    grassGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    grassGeo.computeVertexNormals();
-
-    const grassMat = patchGrassWindShader(
-      makeToonMaterial({
-        color: 0xffffff,
-        flatShading: true,
-        side: THREE.DoubleSide
-      }),
-      terrainShaderUniforms
-    );
-    const GRASS_COUNT = 850;
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, GRASS_COUNT);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = false;
-    grassInst.frustumCulled = false;
-
-    const grassPalette = [0xffffff, 0xe8ffbd, 0xc8f08a, 0xd8f8a0];
-    const gCol = new THREE.Color();
-    let placed = 0;
-    while (placed < GRASS_COUNT) {
+    const GRASS_COUNT = 1500;
+    const kinds = GRASS_BILLBOARDS.map(spec => ({ spec, items: [] }));
+    let placedGrass = 0;
+    for (let tries = 0; placedGrass < GRASS_COUNT && tries < GRASS_COUNT * 4; tries++) {
       const side = rnd() < 0.5 ? -1 : 1;
-      const nearLane = rnd() < 0.78;
-      const x = side * (2.75 + (nearLane ? rnd() * 11 : rnd() * 20));
-      const z = 1 - rnd() * 54;
+      const nearLane = rnd() < 0.7;
+      const x = side * (2.7 + (nearLane ? Math.pow(rnd(), 1.4) * 9 : rnd() * 22));
+      const z = 2 - Math.pow(rnd(), 1.15) * 90;
+      // chừa chỗ đống lửa hai bên bia
       if (Math.abs(Math.abs(x) - 3.25) < 0.85 && Math.abs(z + 14.4) < 1.2) continue;
-
-      instPos.set(x, 0, z);
-      instEuler.set(0, rnd() * Math.PI * 2, 0);
-      instQuat.setFromEuler(instEuler);
-      const scXZ = 0.8 + rnd() * 0.6;
-      const scY = 0.65 + rnd() * 0.45;
-      instScale.set(scXZ, scY, scXZ);
-      instMat.compose(instPos, instQuat, instScale);
-      grassInst.setMatrixAt(placed, instMat);
-
-      gCol.setHex(grassPalette[Math.floor(rnd() * grassPalette.length)]);
-      grassInst.setColorAt(placed, gCol);
-      placed++;
+      if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 1.0)) continue;
+      const kind = kinds[Math.floor(rnd() * kinds.length)];
+      kind.items.push({ x, z, s: 1.5 + rnd() * 1.1 });
+      placedGrass++;
     }
-    grassInst.instanceMatrix.needsUpdate = true;
-    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-    scene.add(grassInst);
+    for (const kind of kinds) {
+      if (!kind.items.length) continue;
+      const mesh = createTreeBillboardMesh(kind.spec, kind.items.length, { dir: 'grass', sway: 0.35, castShadow: false, brightness: 1.35 });
+      kind.items.forEach((t, i) => {
+        instPos.set(t.x, 0, t.z);
+        instQuat.identity();
+        instScale.setScalar(t.s);
+        instMat.compose(instPos, instQuat, instScale);
+        mesh.setMatrixAt(i, instMat);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      scene.add(mesh);
+    }
   }
 }

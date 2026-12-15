@@ -29,7 +29,9 @@ export const terrainShaderUniforms = {
   uRainF: { value: 0 },
   uSnowF: { value: 0 },
   uWindAmp: { value: 1.0 },
-  uDayF: { value: 1.0 }
+  uDayF: { value: 1.0 },
+  // Ánh sáng nhân vào ảnh cây billboard (ảnh đã có sẵn sáng tối nên chỉ cần độ sáng tổng theo ngày/đêm, thời tiết)
+  uTreeTint: { value: new THREE.Color(1, 1, 1) }
 };
 
 const hemi = new THREE.HemisphereLight(0xfff0d0, 0x6a4a2a, 0.9);
@@ -43,7 +45,7 @@ sun.shadow.camera.right = 22;
 sun.shadow.camera.top = 24;
 sun.shadow.camera.bottom = -24;
 sun.shadow.camera.near = 2;
-sun.shadow.camera.far = 85;
+sun.shadow.camera.far = 150;
 sun.shadow.bias = -0.0008;
 sun.target.position.set(0, 0, -16);
 scene.add(sun);
@@ -136,59 +138,56 @@ export const bonfires = [];
   }
 }
 
+// Mây tích chân thực: 4 đám mây thể tích render trong Blender (assets/clouds/clouds.webp, atlas 4 hàng),
+// mỗi đám là 1 tấm ảnh luôn quay mặt về camera. Màu được nhuộm theo bầu trời/thời tiết qua cloudMat.color.
 const clouds = [];
-const cloudMat = makeToonMaterial({
+const CLOUD_COUNT = 16;
+const cloudTex = new THREE.TextureLoader().load('assets/clouds/clouds.webp');
+const cloudMat = new THREE.MeshBasicMaterial({
+  map: cloudTex,
   color: 0xffffff,
   transparent: true,
-  opacity: 0.96
+  depthWrite: false
 });
-const CLOUD_COUNT = 16;
-const CLOUD_PUFFS = 6;
-const cloudInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 1), cloudMat, CLOUD_COUNT * CLOUD_PUFFS);
+cloudMat.onBeforeCompile = shader => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      attribute float aCloud;`)
+    .replace('#include <uv_vertex>', `#include <uv_vertex>
+      vUv = vec2(uv.x, (uv.y + 3.0 - aCloud) * 0.25);`)
+    .replace('#include <project_vertex>', `
+      // Mesh đặt ở gốc toạ độ nên modelViewMatrix = viewMatrix; lấy trục phải/lên của camera
+      vec3 cBase = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      float cS = length(instanceMatrix[0].xyz);
+      vec3 cR = vec3(modelViewMatrix[0][0], modelViewMatrix[1][0], modelViewMatrix[2][0]);
+      vec3 cU = vec3(modelViewMatrix[0][1], modelViewMatrix[1][1], modelViewMatrix[2][1]);
+      vec4 mvPosition = modelViewMatrix * vec4(cBase + (cR * position.x + cU * position.y) * cS, 1.0);
+      gl_Position = projectionMatrix * mvPosition;`);
+};
+cloudMat.customProgramCacheKey = () => 'cloud_sprite';
+const cloudGeo = new THREE.PlaneGeometry(14, 7);
+cloudGeo.setAttribute('aCloud', new THREE.InstancedBufferAttribute(
+  new Float32Array(Array.from({ length: CLOUD_COUNT }, (_, i) => i % 4)), 1));
+const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, CLOUD_COUNT);
 cloudInst.frustumCulled = false;
 scene.add(cloudInst);
-const puffLocalMats = [];
-{
-  const puffOffsets = [
-    [-2.5, -0.1, 0.2, 1.7, 1.0, 1.4],
-    [-1.1, 0.55, -0.35, 2.0, 1.35, 1.6],
-    [0.2, 0.85, 0.25, 2.2, 1.55, 1.75],
-    [1.4, 0.45, -0.2, 1.85, 1.25, 1.5],
-    [2.6, -0.15, 0.15, 1.55, 0.95, 1.3],
-    [0.0, 0.1, -0.75, 1.8, 1.05, 1.4]
-  ];
-  const pPos = new THREE.Vector3();
-  const pQuat = new THREE.Quaternion();
-  const pScale = new THREE.Vector3();
-  const pEuler = new THREE.Euler();
-  for (const [px, py, pz, sx, sy, sz] of puffOffsets) {
-    pPos.set(px, py, pz);
-    pEuler.set(Math.random() * 0.5, Math.random() * Math.PI, Math.random() * 0.5);
-    pQuat.setFromEuler(pEuler);
-    pScale.set(sx, sy, sz);
-    puffLocalMats.push(new THREE.Matrix4().compose(pPos, pQuat, pScale));
-  }
-  for (let i = 0; i < CLOUD_COUNT; i++) {
-    const baseY = 27 + Math.random() * 14;
-    clouds.push({
-      x: (Math.random() - 0.5) * 180,
-      y: baseY,
-      z: -30 - Math.random() * 90,
-      scale: 0.95 + Math.random() * 1.15,
-      rotY: (Math.random() - 0.5) * 0.4,
-      sp: 1.1 + Math.random() * 1.3,
-      baseY,
-      ph: Math.random() * Math.PI * 2
-    });
-  }
+for (let i = 0; i < CLOUD_COUNT; i++) {
+  const baseY = 27 + Math.random() * 14;
+  clouds.push({
+    x: (Math.random() - 0.5) * 180,
+    y: baseY,
+    z: -30 - Math.random() * 90,
+    scale: 0.95 + Math.random() * 1.15,
+    sp: 1.1 + Math.random() * 1.3,
+    baseY,
+    ph: Math.random() * Math.PI * 2
+  });
 }
 
 const _cloudPos = new THREE.Vector3();
 const _cloudQuat = new THREE.Quaternion();
 const _cloudScale = new THREE.Vector3();
-const _cloudEuler = new THREE.Euler();
 const _cloudMat = new THREE.Matrix4();
-const _instMat = new THREE.Matrix4();
 
 export function fit() {
   R.setSize(innerWidth, innerHeight);
@@ -201,6 +200,7 @@ const SKY_SUNSET = new THREE.Color(0xff9b66);
 const SKY_NIGHT = new THREE.Color(0x0c1428);
 const _skyC = new THREE.Color();
 const _wtCol = new THREE.Color();
+const _treeSun = new THREE.Color();
 const _zenithDay = new THREE.Color(0x2b7de9);
 const _zenithNight = new THREE.Color(0x050914);
 const _cloudRain = new THREE.Color(0x9aa6b2);
@@ -279,8 +279,11 @@ export function updateAtmosphere(dt) {
   botwShaderUniforms.uBotwSunColor.value.setHex(sy >= 0 ? (dayF > 0.55 ? 0xfff5dc : 0xffb878) : 0x9ec4ff);
   terrainShaderUniforms.uWindAmp.value = 1 + w.rainF * 1.15 + w.snowF * 0.35;
   terrainShaderUniforms.uDayF.value = dayF;
+  _treeSun.copy(sun.color).multiplyScalar(0.5 * sun.intensity);
+  terrainShaderUniforms.uTreeTint.value.copy(hemi.color).multiplyScalar(0.6 * hemi.intensity).add(_treeSun);
   sun.target.position.set(0, 0, state.tg.z * 0.65);
-  sun.position.set(-18 - 10 * cx, Math.max(10, 26 * sy), sun.target.position.z + 12);
+  // Đặt nguồn sáng xa gấp đôi theo cùng hướng để ngọn cây cao (tới ~40m) vẫn nằm trong vùng đổ bóng
+  sun.position.set(-36 - 20 * cx, Math.max(20, 52 * sy), sun.target.position.z + 24);
   starMat.opacity = Math.max(0, Math.min(1, (-0.05 - sy) / 0.35)) * Math.max(0, 1 - w.rainF - w.fogF - w.snowF * 0.7);
   cloudMat.color.copy(_skyC).lerp(w.rainF > 0.3 ? _cloudRain : _cloudClear, (0.55 + 0.35 * dayF) * (1 - w.rainF * 0.45));
 
@@ -291,14 +294,9 @@ export function updateAtmosphere(dt) {
     cl.y = cl.baseY + Math.sin(skyT * 0.45 + cl.ph) * 0.35;
     if (cl.x > 95) cl.x = -95;
     _cloudPos.set(cl.x, cl.y, cl.z);
-    _cloudEuler.set(0, cl.rotY, 0);
-    _cloudQuat.setFromEuler(_cloudEuler);
     _cloudScale.setScalar(cl.scale);
     _cloudMat.compose(_cloudPos, _cloudQuat, _cloudScale);
-    for (let j = 0; j < CLOUD_PUFFS; j++) {
-      _instMat.multiplyMatrices(_cloudMat, puffLocalMats[j]);
-      cloudInst.setMatrixAt(i * CLOUD_PUFFS + j, _instMat);
-    }
+    cloudInst.setMatrixAt(i, _cloudMat);
   }
   cloudInst.instanceMatrix.needsUpdate = true;
 
