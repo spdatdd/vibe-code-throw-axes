@@ -19,6 +19,8 @@ const DICT = {
   off: 'Off',
   practiceTitle: 'PRACTICE',
   practiceSub: 'Choose a level to practice',
+  mapForest: '🌲 Forest',
+  mapFalls: '🌊 Waterfall',
   level: 'Level',
   back: '⬅️ Back',
   tagStatic: 'Static',

@@ -103,6 +103,12 @@ export function startLevel(n) {
 }
 
 function levelTag(n) {
+  if (state.map === 'falls') {
+    // Màn thác nước: không có đường ray, khoảng cách theo vị trí bia đã đặt sẵn
+    const p = fallsTarget(n);
+    const d = Math.round(Math.hypot(p.x - FALLS.x, p.z - FALLS.z));
+    return `${d}m · ${tr(n === 1 ? 'tagStatic' : n === 2 ? 'tagSpin' : 'tagSpinV')}`;
+  }
   const dist = Math.round(levelDist(n));
   if (n === 1) return `${dist}m · ${tr('tagStatic')}`;
   if (n === 2) return `${dist}m · ${tr('tagSpin')}`;
@@ -125,6 +131,17 @@ export function showLevelSelect(onBack = showMenu) {
   const p = document.createElement('p');
   p.textContent = tr('practiceSub');
 
+  // Chọn màn chơi: rừng (gốc) hoặc thác nước
+  const maps = document.createElement('div');
+  maps.className = 'map-tabs';
+  for (const [key, label] of [['lane', tr('mapForest')], ['falls', tr('mapFalls')]]) {
+    const t = document.createElement('button');
+    t.textContent = label;
+    t.className = 'map-tab' + (state.map === key ? ' cur' : '');
+    t.onclick = () => { if (state.map !== key) { state.map = key; showLevelSelect(onBack); } };
+    maps.append(t);
+  }
+
   const grid = document.createElement('div');
   grid.className = 'lvl-grid';
   for (let n = 1; n <= MAX_LEVEL; n++) {
@@ -145,7 +162,7 @@ export function showLevelSelect(onBack = showMenu) {
   back.style.background = '#5a3a1c';
   back.onclick = onBack;
 
-  ov.append(h, p, grid, back);
+  ov.append(h, p, maps, grid, back);
   ov.classList.remove('hide');
 }
 
@@ -191,7 +208,7 @@ export function showMenu() {
     tr('challengeBtn'),
     () => { state.map = 'lane'; state.gameMode = 'challenge'; state.score = 0; startLevel(1); },
     tr('practiceBtn'),
-    () => { state.map = 'lane'; showLevelSelect(showMenu); },
+    () => { if (state.map !== 'falls') state.map = 'lane'; showLevelSelect(showMenu); },
     false,
     [
       { text: tr('fallsBtn'), bg: '#0369a1', fn: () => { state.map = 'falls'; state.gameMode = 'challenge'; state.score = 0; startLevel(1); } },

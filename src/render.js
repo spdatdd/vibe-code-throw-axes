@@ -12,6 +12,7 @@ import { getAxeShape, makeAxe, T, TR } from './assets.js';
 import { canAim } from './hud.js';
 import { FLIGHT_H, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
 import { getReplayState } from './replay.js';
+import { groundHeight } from './stage.js';
 import { createAimDotMaterial, createAimMarkerMaterial, createTrailMaterial } from './shaders.js';
 
 // ================= HIỂN THỊ & TAY CẦM RÌU =================
@@ -169,7 +170,9 @@ function updateAimDots(a, effMass, cfg) {
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
   // Chấm vẽ tới 100% / 90% / 50% quãng đường tuỳ độ khó; vẫn mô phỏng tiếp để tìm điểm chạm
   const stopZ = ORIGIN.z - distToTarget * (AIM_PREVIEW_RATIO[diff] || 1);
-  const groundY = 0.05; // giống ngưỡng chạm đất trong stepAxe
+  // Ngưỡng chạm đất giống stepAxe: mặt đất thật dưới rìu (map thác nước có đồi dốc, bia đứng thấp/cao hơn chỗ ném)
+  const GROUND_EPS = 0.05;
+  let groundY = groundHeight(ORIGIN.x, ORIGIN.z) + GROUND_EPS;
   const typeKey = cfg ? cfg.key : 'axe';
   const shape = getAxeShape(typeKey);
   const nPts = Math.min(shape.length, MAX_SHAPE_PTS);
@@ -199,10 +202,12 @@ function updateAimDots(a, effMass, cfg) {
   for (let i = 0; i < MAX_SIM_STEPS && !landKind; i++) {
     const px = s.p.x, py = s.p.y, pz = s.p.z;
     const prevMinY = minY;
+    const prevGroundY = groundY;
     const tmp = _aimPrev; _aimPrev = _aimPts; _aimPts = tmp;
     flightStep(s, FLIGHT_H, grav, drag, effMass);
     s.roll += s.rollSp * FLIGHT_H * 0.25;
     minY = aimShapePts(s, shape, _aimPts);
+    groundY = groundHeight(s.p.x, s.p.z) + GROUND_EPS;
 
     // f: vị trí trên bước này (0..1) nơi rìu chạm bia hoặc đất
     let f = 2;
@@ -265,13 +270,14 @@ function updateAimDots(a, effMass, cfg) {
       }
     }
     // Chạm đất: bất kỳ điểm nào của rìu (lưỡi, cán, đuôi cán) xuống tới mặt đất
-    if (!landKind && prevMinY >= groundY && minY < groundY) {
-      f = (prevMinY - groundY) / (prevMinY - minY);
+    if (!landKind && prevMinY >= prevGroundY && minY < groundY) {
+      const d0 = prevMinY - prevGroundY, d1 = minY - groundY;
+      f = d0 / Math.max(1e-6, d0 - d1);
       landKind = 'ground';
       let lowK = 0;
       for (let k = 1; k < nPts; k++) if (_aimPts[k * 3 + 1] < _aimPts[lowK * 3 + 1]) lowK = k;
       landX = _aimPts[lowK * 3];
-      landY = groundY + 0.01;
+      landY = groundHeight(_aimPts[lowK * 3], _aimPts[lowK * 3 + 2]) + 0.06;
       landZ = _aimPts[lowK * 3 + 2];
     }
 

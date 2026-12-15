@@ -612,6 +612,26 @@ body:not(.pm-active):not(.dev-active) #botBar:not(:has(#rp[style*="inline-flex"]
   height: 20px;
 }
 
+/* Practice: chọn màn rừng / thác nước */
+.map-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.map-tab {
+  padding: 8px 16px;
+  font-size: 15px;
+  background: #4b321d;
+  box-shadow: 0 3px 0 #2b1b0e;
+  border-radius: 12px;
+}
+
+.map-tab.cur {
+  background: #0369a1;
+  box-shadow: 0 3px 0 #024366;
+}
+
 .lvl-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(98px, 1fr));
