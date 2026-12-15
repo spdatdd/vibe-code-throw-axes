@@ -4,6 +4,7 @@ import { createStoneTexture, createWoodTexture } from './textures.js';
 import { createFlameMaterial, createSkyDome, makeToonMaterial, botwShaderUniforms } from './shaders.js';
 import { setWeatherQuality, updateWeather, weatherGroup } from './weather.js';
 import { createTerrainGeometry } from './terrain.js';
+import { createClouds } from './clouds.js';
 
 // ================= CẢNH 3D =================
 export const R = new THREE.WebGLRenderer({ antialias: true });
@@ -88,20 +89,29 @@ groundMat.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, groundUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
-      varying vec2 vGround;
-      varying float vGroundY;
-      varying float vGroundNy;`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec4 gWorld = modelMatrix * vec4(position, 1.0);
-      // (x, -z): cùng chiều với UV của mặt phẳng nên khung tiếp tuyến của normal map vẫn đúng
-      vGround = vec2(gWorld.x, -gWorld.z);
-      vGroundY = gWorld.y;
-      vGroundNy = normalize(mat3(modelMatrix) * objectNormal).y;`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>
+      attribute vec2 aRiver;
+      varying vec2 vRiver;
       varying vec2 vGround;
       varying float vGroundY;
       varying float vGroundNy;
+      varying vec2 vGroundNxz;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      // toạ độ của chính địa hình (không phải thế giới): màn chơi khác có thể dời/xoay cả khu rừng (stage.js)
+      vec4 gWorld = vec4(position, 1.0);
+      // (x, -z): cùng chiều với UV của mặt phẳng nên khung tiếp tuyến của normal map vẫn đúng
+      vGround = vec2(gWorld.x, -gWorld.z);
+      vGroundY = gWorld.y;
+      vRiver = aRiver;
+      vec3 gWN = normalize(mat3(modelMatrix) * objectNormal);
+      vGroundNy = gWN.y;
+      vGroundNxz = gWN.xz;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec2 vGround;
+      varying vec2 vRiver;
+      varying float vGroundY;
+      varying float vGroundNy;
+      varying vec2 vGroundNxz;
       uniform sampler2D uDirtMap;
       uniform sampler2D uDirtNormal;
       uniform vec3 uLane;
@@ -144,13 +154,26 @@ groundMat.onBeforeCompile = shader => {
       float gHigh = smoothstep(4.0, 26.0, vGroundY);
       forestC.rgb = mix(forestC.rgb, vec3(0.12, 0.17, 0.09) * (0.8 + 0.5 * gTint), gHigh * 0.85);
       float gRock = max(smoothstep(0.82, 0.62, vGroundNy), smoothstep(55.0, 80.0, vGroundY + gFbm(gp * 0.05) * 14.0));
-      vec3 rockC = vec3(dot(dirtC.rgb, vec3(0.33))) * vec3(0.95, 0.97, 1.02) * 0.95;
+      // vách dốc: lấy texture theo mặt đứng (2 hướng chiếu) để không bị kéo sọc
+      vec3 cA = texture2D(uGravelMap, vec2(gp.x, vGroundY) / 4.0).rgb;
+      vec3 cB = texture2D(uGravelMap, vec2(gp.y, vGroundY) / 4.0 + 0.5).rgb;
+      vec3 cliffT = mix(cA, cB, smoothstep(0.3, 0.7, abs(vGroundNxz.y) / (abs(vGroundNxz.x) + abs(vGroundNxz.y) + 1e-4)));
+      vec3 rockC = mix(vec3(dot(dirtC.rgb, vec3(0.33))) * vec3(0.95, 0.97, 1.02) * 0.95,
+        vec3(dot(cliffT, vec3(0.33))) * vec3(0.82, 0.84, 0.8) * (0.8 + 0.4 * gTint), smoothstep(0.7, 0.4, vGroundNy));
       forestC.rgb = mix(forestC.rgb, rockC, gRock * smoothstep(1.5, 6.0, vGroundY));
       // lá khô từng mảng trên nền rừng (không phủ đường ném, núi cao)
       gLeafM = smoothstep(0.42, 0.66, gFbm(gp * 0.11 + 3.0)) * (1.0 - gLaneM) * (1.0 - gHigh) * 0.9;
       vec4 leafC = texture2D(uLeafMap, gp / 1.5 + vec2(0.13, 0.57));
       leafC.rgb = mix(vec3(dot(leafC.rgb, vec3(0.3, 0.55, 0.15))), leafC.rgb, 0.6) * vec3(0.86, 0.82, 0.74);
       forestC.rgb = mix(forestC.rgb, leafC.rgb, gLeafM * 0.85);
+      // sông (terrain.js): đáy sông sỏi đá phủ rêu tảo, bờ ướt sẫm màu có sỏi
+      float gRvBank = vRiver.y * (1.0 - vRiver.x);
+      gLeafM *= 1.0 - max(vRiver.x, vRiver.y);
+      vec3 rvGrav = texture2D(uGravelMap, gp / 2.2 + vec2(0.31, 0.83)).rgb;
+      vec3 bedC = mix(rvGrav * vec3(0.62, 0.66, 0.55), rvGrav * vec3(0.42, 0.5, 0.36), gFbm(gp * 0.3 + 4.0));
+      forestC.rgb = mix(forestC.rgb, rvGrav * vec3(0.78, 0.74, 0.68), gRvBank * smoothstep(0.35, 0.8, vRiver.y + (gFbm(gp * 0.5) - 0.5) * 0.6));
+      forestC.rgb *= 1.0 - 0.38 * gRvBank;
+      forestC.rgb = mix(forestC.rgb, bedC, vRiver.x);
       // đường ném: sỏi dọc hai mép và từng mảng, hai vệt bánh xe lún, vũng nước khi mưa
       float laneEdge = smoothstep(uLane.x - 1.0, uLane.x - 0.1, abs(gLx));
       gGravM = gLaneM * clamp(laneEdge * 0.85 + smoothstep(0.6, 0.78, gFbm(gp * 0.23 + 7.0)), 0.0, 1.0);
@@ -198,7 +221,7 @@ groundMat.onBeforeCompile = shader => {
         vec3 gSc = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
         float gIn = smoothstep(0.0, 0.18, min(min(gSc.x, 1.0 - gSc.x), min(gSc.y, 1.0 - gSc.y))) * step(gSc.z, 1.0);
         float gDap = smoothstep(0.56, 0.74, gFbm(gp * 0.21 + 5.0));
-        float gCanopy = mix(mix(0.2, 0.95, gDap), mix(0.35, 1.0, gDap), gLaneM);
+        float gCanopy = mix(mix(0.2, 0.95, gDap), mix(0.35, 1.0, gDap), max(gLaneM, max(vRiver.x, vRiver.y)));
         gCanopy = mix(gCanopy, 1.0, smoothstep(8.0, 25.0, vGroundY));
         directLight.color *= mix(gCanopy, gSh, gIn);
       }`));
@@ -210,11 +233,12 @@ const groundGeo = createTerrainGeometry();
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = true;
 scene.add(ground);
+export const groundMesh = ground;
 
-const sunBall = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 16), new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false }));
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(12, 20, 16), new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false }));
 scene.add(sunBall);
 
-const moonBall = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 16), new THREE.MeshBasicMaterial({ color: 0xe6efff, fog: false }));
+const moonBall = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 16), new THREE.MeshBasicMaterial({ color: 0xe6efff, fog: false }));
 scene.add(moonBall);
 
 // Bầu trời sao (~350 ngôi sao hiện dần vào ban đêm)
@@ -279,56 +303,9 @@ export const bonfires = [];
   }
 }
 
-// Mây tích chân thực: 4 đám mây thể tích render trong Blender (assets/clouds/clouds.webp, atlas 4 hàng),
-// mỗi đám là 1 tấm ảnh luôn quay mặt về camera. Màu được nhuộm theo bầu trời/thời tiết qua cloudMat.color.
-const clouds = [];
-const CLOUD_COUNT = 16;
-const cloudTex = new THREE.TextureLoader().load('assets/clouds/clouds.webp');
-const cloudMat = new THREE.MeshBasicMaterial({
-  map: cloudTex,
-  color: 0xffffff,
-  transparent: true,
-  depthWrite: false
-});
-cloudMat.onBeforeCompile = shader => {
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>
-      attribute float aCloud;`)
-    .replace('#include <uv_vertex>', `#include <uv_vertex>
-      vUv = vec2(uv.x, (uv.y + 3.0 - aCloud) * 0.25);`)
-    .replace('#include <project_vertex>', `
-      // Mesh đặt ở gốc toạ độ nên modelViewMatrix = viewMatrix; lấy trục phải/lên của camera
-      vec3 cBase = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-      float cS = length(instanceMatrix[0].xyz);
-      vec3 cR = vec3(modelViewMatrix[0][0], modelViewMatrix[1][0], modelViewMatrix[2][0]);
-      vec3 cU = vec3(modelViewMatrix[0][1], modelViewMatrix[1][1], modelViewMatrix[2][1]);
-      vec4 mvPosition = modelViewMatrix * vec4(cBase + (cR * position.x + cU * position.y) * cS, 1.0);
-      gl_Position = projectionMatrix * mvPosition;`);
-};
-cloudMat.customProgramCacheKey = () => 'cloud_sprite';
-const cloudGeo = new THREE.PlaneGeometry(14, 7);
-cloudGeo.setAttribute('aCloud', new THREE.InstancedBufferAttribute(
-  new Float32Array(Array.from({ length: CLOUD_COUNT }, (_, i) => i % 4)), 1));
-const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, CLOUD_COUNT);
-cloudInst.frustumCulled = false;
-scene.add(cloudInst);
-for (let i = 0; i < CLOUD_COUNT; i++) {
-  const baseY = 27 + Math.random() * 14;
-  clouds.push({
-    x: (Math.random() - 0.5) * 180,
-    y: baseY,
-    z: -30 - Math.random() * 90,
-    scale: 0.95 + Math.random() * 1.15,
-    sp: 1.1 + Math.random() * 1.3,
-    baseY,
-    ph: Math.random() * Math.PI * 2
-  });
-}
-
-const _cloudPos = new THREE.Vector3();
-const _cloudQuat = new THREE.Quaternion();
-const _cloudScale = new THREE.Vector3();
-const _cloudMat = new THREE.Matrix4();
+// Mây 3D dạng khối (clouds.js): cụm bông hình cầu xếp thành mây tích, mây tháp, mây tầng
+const clouds3d = createClouds(scene);
+const _cSun = new THREE.Color(), _cOrange = new THREE.Color(1, 0.6, 0.36), _cWhite = new THREE.Color(1, 0.96, 0.88), _cMoon = new THREE.Color(0.16, 0.19, 0.27);
 
 export function fit() {
   R.setSize(innerWidth, innerHeight);
@@ -346,10 +323,11 @@ const _wtCol = new THREE.Color();
 const _treeSun = new THREE.Color();
 const _zenithDay = new THREE.Color(0x2b7de9);
 const _zenithNight = new THREE.Color(0x050914);
-const _cloudRain = new THREE.Color(0x9aa6b2);
-const _cloudClear = new THREE.Color(0xffffff);
 let skyT = 0;
 
+const _sunV = new THREE.Vector3(), _moonV = new THREE.Vector3();
+/** Hướng mặt trời/trăng đang thấy trên bầu trời (dùng cho mây, phản chiếu nước). */
+export const skySunDir = new THREE.Vector3(0, 1, 0);
 export function updateAtmosphere(dt) {
   skyT += dt;
   const w = updateWeather(dt, cam.position);
@@ -358,8 +336,12 @@ export function updateAtmosphere(dt) {
   const sy = Math.sin(ang) + (mode === 'auto' ? 0.28 : 0);
   const cx = Math.cos(ang);
 
-  sunBall.position.set(-72 - 36 * cx, 62 * sy + 14, -42 + 18 * cx);
-  moonBall.position.set(72 + 36 * cx, -62 * sy + 14, -42 - 18 * cx);
+  // Mặt trời/trăng là HƯỚNG trên bầu trời: đặt theo camera (rất xa) để luôn trùng quầng sáng của vòm trời,
+  // tránh thấy 2 mặt trời khi camera đi xa gốc toạ độ (quả cầu cố định vs quầng theo hướng)
+  _sunV.set(-72 - 36 * cx, 62 * sy + 14, -42 + 18 * cx).normalize();
+  _moonV.set(72 + 36 * cx, -62 * sy + 14, -42 - 18 * cx).normalize();
+  sunBall.position.copy(cam.position).addScaledVector(_sunV, 370);
+  moonBall.position.copy(cam.position).addScaledVector(_moonV, 370);
   const clearSky = Math.max(0, 1 - (w.rainF * 0.9 + w.fogF * 0.95 + w.snowF * 0.65));
   sunBall.visible = sy > -0.15 && clearSky > 0.25;
   moonBall.visible = sy < 0.15 && clearSky > 0.25;
@@ -404,9 +386,8 @@ export function updateAtmosphere(dt) {
     dayF > 0.35 ? _zenithDay : _zenithNight,
     0.58 * (1 - w.fogF * 0.7)
   );
-  skyDome.uniforms.uSunDir.value
-    .copy(sy >= 0 ? sunBall.position : moonBall.position)
-    .normalize();
+  skyDome.uniforms.uSunDir.value.copy(sy >= 0 ? _sunV : _moonV);
+  skySunDir.copy(skyDome.uniforms.uSunDir.value);
   skyDome.uniforms.uSunColor.value.setHex(sy >= 0 ? 0xffe4a0 : 0xc8dcff);
   skyDome.uniforms.uSunGlow.value = sy >= 0 ? 0.85 : 0.42;
   skyDome.uniforms.uOvercast.value = Math.min(1, w.rainF * 0.85 + w.fogF * 0.9 + w.snowF * 0.5);
@@ -430,20 +411,20 @@ export function updateAtmosphere(dt) {
   // Đặt nguồn sáng xa gấp đôi theo cùng hướng để ngọn cây cao (tới ~40m) vẫn nằm trong vùng đổ bóng
   sun.position.set(-36 - 20 * cx, Math.max(20, 52 * sy), sun.target.position.z + 24);
   starMat.opacity = Math.max(0, Math.min(1, (-0.05 - sy) / 0.35)) * Math.max(0, 1 - w.rainF - w.fogF - w.snowF * 0.7);
-  cloudMat.color.copy(_skyC).lerp(w.rainF > 0.3 ? _cloudRain : _cloudClear, (0.55 + 0.35 * dayF) * (1 - w.rainF * 0.45));
-
-  const cloudBoost = 1 + w.rainF * 1.3 + w.snowF * 0.25;
-  for (let i = 0; i < clouds.length; i++) {
-    const cl = clouds[i];
-    cl.x += cl.sp * cloudBoost * dt;
-    cl.y = cl.baseY + Math.sin(skyT * 0.45 + cl.ph) * 0.35;
-    if (cl.x > 95) cl.x = -95;
-    _cloudPos.set(cl.x, cl.y, cl.z);
-    _cloudScale.setScalar(cl.scale);
-    _cloudMat.compose(_cloudPos, _cloudQuat, _cloudScale);
-    cloudInst.setMatrixAt(i, _cloudMat);
+  {
+    const cu = clouds3d.uniforms;
+    cu.uSunDir.value.copy(skySunDir);
+    if (sy >= 0) _cSun.copy(_cOrange).lerp(_cWhite, Math.min(1, Math.max(0, (sy - 0.1) / 0.5))).multiplyScalar(0.9 * dayF);
+    else _cSun.copy(_cMoon);
+    _cSun.multiplyScalar(1 - w.rainF * 0.75 - w.fogF * 0.5 - w.snowF * 0.4);
+    cu.uSunCol.value.copy(_cSun);
+    cu.uAmbTop.value.copy(_skyC).lerp(_cWhite, 0.45 * dayF).multiplyScalar(0.85);
+    cu.uAmbBot.value.copy(_skyC).lerp(_cWhite, 0.2 * dayF).multiplyScalar(0.68);
+    cu.uHorizon.value.copy(_skyC);
+    cu.uDark.value = w.rainF * 0.3;
+    cu.uCover.value = Math.min(1, 0.4 + w.rainF * 0.6 + w.snowF * 0.45 + w.fogF * 0.3);
+    clouds3d.update(dt, cam.position, 1 + w.rainF * 1.3 + w.snowF * 0.25);
   }
-  cloudInst.instanceMatrix.needsUpdate = true;
 
   const nightF = Math.max(0, Math.min(1, (-0.05 - sy) / 0.25));
   for (const bf of bonfires) {

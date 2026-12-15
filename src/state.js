@@ -17,6 +17,11 @@ try {
   if (savedDiff === 'easy' || savedDiff === 'medium' || savedDiff === 'hard') initialDiff = savedDiff;
   if (savedGfx === '0' || savedGfx === '1' || savedGfx === '2') initialGfx = +savedGfx;
 } catch (e) {}
+let initialVeg = initialGfx === 0 ? 0.4 : 0.75;          // máy yếu (đồ hoạ Thấp) mặc định thưa hơn
+try {
+  const v = parseFloat(localStorage.getItem('axeVeg'));
+  if (v >= 0.1 && v <= 1) initialVeg = v;
+} catch (e) {}
 const initialBest = loadBest(initialDiff);
 
 /** Trạng thái dùng chung giữa các module. */
@@ -48,7 +53,8 @@ export const state = {
   settle: 0,
   time: 0,
   fdt: 0.016,
-  tg: { z: -18, rs: 0, amp: 0, ampX: 0, spdX: 0.8, t: 0 },
+  tg: { z: -18, rs: 0, amp: 0, ampX: 0, spdX: 0.8, t: 0, y0: 0 }, // y0: độ cao mặt đất chỗ đặt bia
+  map: 'lane', // 'lane' = đường mòn gốc, 'falls' = màn bên thác nước (stage.js)
 
   axeIdx: 0,
   tmIdx: 1,
@@ -59,6 +65,7 @@ export const state = {
   showHitbox: false,
   devMode: false,
   phys: { grav: GRAV, drag: DRAG, inertia: 1 },
+  vegDensity: initialVeg, // mật độ thảm thực vật 0.1..1, chỉnh qua thanh trong Settings
   glare: 1, // hệ số độ chói (viền sáng ngược nắng), chỉnh qua thanh trong Settings
 
   photoMode: false,

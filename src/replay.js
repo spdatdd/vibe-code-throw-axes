@@ -121,8 +121,8 @@ export function applyReplay(idx) {
   repInner.rotation.x = f.th;
   T.position.copy(f.tz);
   TR.rotation.z = f.trz;
-  standGrp.position.set(T.position.x, 0, state.tg.z - 0.32);
-  standPost.scale.y = T.position.y / 1.9;
+  standGrp.position.set(T.position.x, state.tg.y0 || 0, state.tg.z - 0.32);
+  standPost.scale.y = (T.position.y - (state.tg.y0 || 0)) / 1.9;
   repT = f.t;
   const startIdx = Math.max(0, repIdx - 22);
   const pts = [];

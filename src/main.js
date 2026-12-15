@@ -1,7 +1,9 @@
 import { $, ov } from './constants.js';
 import { state } from './state.js';
 import { tr } from './i18n.js';
-import { fit, updateAtmosphere } from './scene.js';
+import { bonfires, fit, groundMesh, scene, updateAtmosphere } from './scene.js';
+import { groupEnvironment } from './stage.js';
+import { stepWater } from './river.js';
 import { buildEnvironment, loadGLBs, prebuildAxes, setTargetModel, T } from './assets.js';
 import { show, initComicIcons, updAxeBtn, updWeatherBtn } from './hud.js';
 import { bindReplayUI, getReplayState, stepReplay } from './replay.js';
@@ -51,6 +53,7 @@ function loop() {
   last = now;
   state.fdt = dt;
   updateAtmosphere(state.phase === 'pause' ? 0 : dt);
+  stepWater(state.phase === 'pause' ? 0 : dt);
   const isReplaying = getReplayState().repIdx >= 0;
   if (!isReplaying && (!state.photoMode || state.autoThrow) && (state.phase === 'play' || state.phase === 'next' || state.phase === 'over')) {
     update(dt);
@@ -81,7 +84,10 @@ loadGLBs((done, total) => {
     .replace('{total}', total);
 })
   .then(() => {
+    const before = new Set(scene.children);
     buildEnvironment();
+    // mọi thứ vừa dựng (cây, đá, sông...) + mặt đất + lửa trại thuộc khu rừng; gom lại để màn chơi khác dời/xoay được
+    groupEnvironment(scene, [groundMesh, ...bonfires.map(b => b.g), ...scene.children.filter(o => !before.has(o))]);
     prebuildAxes();
     buildHandModels();
     setTargetModel(1);

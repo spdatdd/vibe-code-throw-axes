@@ -39,6 +39,9 @@ trailGeo.setDrawRange(0, 0);
 
 const trail = new THREE.Mesh(trailGeo, createTrailMaterial());
 trail.frustumCulled = false;
+// vẽ sau mặt nước & các vật trong suốt khác: gốc mesh ở (0,0,0) thường nằm sau camera bám rìu nên
+// nếu sắp theo khoảng cách, vệt bị vẽ trước rồi bị mặt sông đè lên (màn thác nước)
+trail.renderOrder = 10;
 trail.visible = false;
 scene.add(trail);
 

@@ -316,50 +316,6 @@ export function createAimMarkerMaterial() {
   });
 }
 
-/** Tạo ShaderMaterial cho vòng sóng xung kích va chạm kiểu truyện tranh (cel-shaded + viền mực + cắt gọn trong mặt bia). */
-export function createToonRingMaterial(colorHex = 0x00f0ff, offsetX = 0, offsetY = 0, maxRadius = 1.23) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uColor: { value: new THREE.Color(colorHex) },
-      uProgress: { value: 0 },
-      uScale: { value: 1 },
-      uOffset: { value: new THREE.Vector2(offsetX, offsetY) },
-      uMaxR: { value: maxRadius }
-    },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    fog: false,
-    vertexShader: /* glsl */ `
-      varying vec2 vPos;
-      void main() {
-        vPos = position.xy;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform float uProgress;
-      uniform float uScale;
-      uniform vec2 uOffset;
-      uniform float uMaxR;
-      varying vec2 vPos;
-      void main() {
-        if (length(vPos * uScale + uOffset) > uMaxR) discard;
-        float r = (length(vPos) - 0.08) / 0.07;
-        float ang = atan(vPos.y, vPos.x);
-        float burst = step(0.18, abs(sin(ang * 8.0)));
-        if (uProgress > 0.55 && burst < 0.5) discard;
-        float ink = step(0.84, r) + step(r, 0.16);
-        vec3 col = mix(uColor, vec3(0.06, 0.07, 0.10), clamp(ink, 0.0, 1.0) * 0.88);
-        float alpha = step(uProgress, 0.96);
-        if (alpha < 0.5) discard;
-        gl_FragColor = vec4(col, 0.95);
-      }
-    `
-  });
-}
-
 /** Tạo MeshToonMaterial phong cách Zelda: Breath of the Wild (bóng xanh mát, chuyển bậc sáng rõ, rim light ngược nắng). */
 let toonGradTex = null;
 export function getToonGradient() {

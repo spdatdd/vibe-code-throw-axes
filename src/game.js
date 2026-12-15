@@ -1,8 +1,11 @@
 import { $, ov, AXES, AXE_TYPES, GRAPHICS_MODES, POWER_SPEED, TR_R, TIME_MODES, WEATHER_MODES } from './constants.js';
 import { state, addScore, cycleGfx, cycleDifficulty } from './state.js';
+import { setVegDensity } from './vegetation.js';
+import { setStage } from './stage.js';
+import { FALLS_SPOT as FALLS, fallsTarget, terrainHeight } from './terrain.js';
 import { tr } from './i18n.js';
 import { applyGraphics, scene, cam } from './scene.js';
-import { getRailMaxAmpX, setTargetModel, setTargetRail, T, TR, tgShakeFx, standGrp, standPost, cartWheels } from './assets.js';
+import { getRailMaxAmpX, setTargetModel, setTargetRail, T, TR, standGrp, standPost, cartWheels } from './assets.js';
 import { applyDevMode, canAim, show, toggleFollow, toggleTime, toggleWeather, updAxeBtn, updHUD } from './hud.js';
 import { togglePhoto } from './photo.js';
 import { clearLastRec, finishRec, pushRecFrame, stopReplay } from './replay.js';
@@ -18,10 +21,28 @@ const levelDist = n => (n === 2 ? 18.9 + state.targetFrontZ
   : n === 4 ? 21.9 + state.targetFrontZ
   : Math.min(12 + 3 * n, 32));
 
+// Màn bên thác nước: chỗ đứng cố định trên bờ sông; mỗi level bia đặt ở một vị trí khác (bờ gần, bờ bên kia sông,
+// gần thác...), đứng yên trên mặt đất (không có đường ray). [ngang phải, dọc (âm = phía trước)] theo hướng nhìn gốc.
+
+/** Đặt khu rừng (stage) cho level n: màn thác thì quay người chơi về phía bia; trả khoảng cách & độ cao đất chỗ bia. */
+function placeStage(n) {
+  if (state.map !== 'falls') {
+    setStage(null);
+    return null;
+  }
+  const t = fallsTarget(n);
+  const dx = t.x - FALLS.x, dz = t.z - FALLS.z;
+  setStage({ x: FALLS.x, z: FALLS.z, yaw: Math.atan2(-dx, -dz) });
+  const tx = FALLS.x + dx, tz = FALLS.z + dz;
+  return { dist: Math.hypot(dx, dz), y0: terrainHeight(tx, tz) - terrainHeight(FALLS.x, FALLS.z) };
+}
+
 // ================= ĐIỀU KHIỂN MÀN CHƠI =================
 export function clearStuck() {
   for (const s of state.stuck) TR.remove(s.piv || s.m);
   state.stuck = [];
+  for (const g of state.gouges || []) TR.remove(g);
+  state.gouges = [];
   for (const m of state.missed) scene.remove(m);
   state.missed = [];
 }
@@ -29,7 +50,7 @@ export function clearStuck() {
 export function startLevel(n) {
   if (n === 1 && state.gameMode === 'challenge') {
     state.score = 0;
-    state.challengeValid = !state.autoThrow;
+    state.challengeValid = !state.autoThrow && state.map !== 'falls'; // kỷ lục chỉ tính cho màn gốc
   }
   if (state.gameMode === 'arcade') state.gameMode = 'practice';
   if (state.gameMode !== 'challenge') state.challengeValid = false;
@@ -53,13 +74,15 @@ export function startLevel(n) {
 
   setTargetModel(n);
   state.goal = levelGoal(n);
-  state.tg.z = -levelDist(n);
+  const stg = placeStage(n);
+  state.tg.z = stg ? -stg.dist : -levelDist(n);
+  state.tg.y0 = stg ? stg.y0 : 0;
   state.tg.t = 0;
   TR.rotation.z = 0;
   state.tg.rs = n < 2 ? 0 : (0.5 + 0.35 * (n - 2)) * (n % 2 ? 1 : -1);
   state.tg.amp = n === 3 ? 0.4 : 0;
-  state.tg.ampX = n < 4 ? 0 : getRailMaxAmpX();
-  state.tg.spdX = n < 4 ? 0 : Math.min(0.45 + 0.08 * (n - 4), 0.95);
+  state.tg.ampX = n < 4 || stg ? 0 : getRailMaxAmpX();
+  state.tg.spdX = n < 4 || stg ? 0 : Math.min(0.45 + 0.08 * (n - 4), 0.95);
   setTargetRail(state.tg.ampX, state.tg.z);
   const rng = $('distRng');
   if (rng) rng.value = Math.round(-state.tg.z * 10) / 10;
@@ -68,7 +91,6 @@ export function startLevel(n) {
   state.tgWobble.t = 0;
   T.rotation.set(0, 0, 0);
   standPost.rotation.set(0, 0, 0);
-  tgShakeFx.visible = false;
   state.lastSpin = '';
   state.settle = 0;
   const pi = $('pow')?.firstElementChild;
@@ -167,11 +189,15 @@ export function showMenu() {
     tr('gameTitle'),
     '',
     tr('challengeBtn'),
-    () => { state.gameMode = 'challenge'; state.score = 0; startLevel(1); },
+    () => { state.map = 'lane'; state.gameMode = 'challenge'; state.score = 0; startLevel(1); },
     tr('practiceBtn'),
-    () => showLevelSelect(showMenu),
+    () => { state.map = 'lane'; showLevelSelect(showMenu); },
     false,
-    [{ text: tr('arcadeBtn'), bg: '#be123c', fn: startArcade }, ...extra]
+    [
+      { text: tr('fallsBtn'), bg: '#0369a1', fn: () => { state.map = 'falls'; state.gameMode = 'challenge'; state.score = 0; startLevel(1); } },
+      { text: tr('arcadeBtn'), bg: '#be123c', fn: startArcade },
+      ...extra
+    ]
   );
 }
 
@@ -198,6 +224,21 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
   glareRng.value = String(state.glare);
   glareRng.oninput = e => { state.glare = +e.target.value; syncGlareTxt(); };
   glareRow.append(glareTxt, glareRng);
+
+  // Thanh mật độ thảm thực vật (cây, cỏ, dương xỉ, bụi, hoa, cành khô)
+  const vegRow = document.createElement('div');
+  vegRow.className = 'slider-row';
+  const vegTxt = document.createElement('span');
+  const syncVegTxt = () => { vegTxt.textContent = tr('vegLabel') + Math.round(state.vegDensity * 100) + '%'; };
+  syncVegTxt();
+  const vegRng = document.createElement('input');
+  vegRng.type = 'range';
+  vegRng.min = '0.1';
+  vegRng.max = '1';
+  vegRng.step = '0.05';
+  vegRng.value = String(state.vegDensity);
+  vegRng.oninput = e => { setVegDensity(+e.target.value); syncVegTxt(); };
+  vegRow.append(vegTxt, vegRng);
 
   show(
     tr('settingsTitle'),
@@ -242,7 +283,7 @@ function showSettings(onBack = () => { state.phase = 'play'; togglePause(); }) {
         }
       }
     ],
-    [glareRow]
+    [glareRow, vegRow]
   );
 }
 
@@ -378,7 +419,7 @@ function updateTarget(dt, sdt) {
   TR.rotation.z += state.tg.rs * sdt;
   T.position.set(
     Math.sin(state.tg.t * state.tg.spdX) * state.tg.ampX,
-    Math.max(TR_R + 0.1, 1.9 + Math.sin(state.tg.t * 1.1) * state.tg.amp),
+    Math.max(TR_R + 0.1, 1.9 + Math.sin(state.tg.t * 1.1) * state.tg.amp) + (state.tg.y0 || 0),
     state.tg.z - state.tgRecoil
   );
   state.tgRecoil = Math.max(0, state.tgRecoil - dt * 1.4);
@@ -392,22 +433,14 @@ function updateTarget(dt, sdt) {
     T.position.y += w * state.tgWobble.dirY * 0.07;
     standPost.rotation.x = w * 0.32;
     standPost.rotation.z = -w * state.tgWobble.dirX * 0.22;
-    tgShakeFx.visible = state.tgWobble.amp > 0.015;
-    if (tgShakeFx.visible) {
-      const pulse = 1 + 0.07 * Math.sign(Math.sin(state.tgWobble.t * 1.5));
-      tgShakeFx.scale.set(pulse, 1 + (pulse - 1) * 0.6, 1);
-      tgShakeFx.rotation.z = w * 0.35;
-      tgShakeFx.position.z = state.targetFrontZ + 0.01;
-    }
   } else {
     state.tgWobble.amp = 0;
     T.rotation.set(0, 0, 0);
     standPost.rotation.set(0, 0, 0);
-    tgShakeFx.visible = false;
-  }
+    }
   const prevX = standGrp.position.x;
-  standGrp.position.set(T.position.x, 0, state.tg.z - 0.32);
-  standPost.scale.y = T.position.y / 1.9;
+  standGrp.position.set(T.position.x, state.tg.y0 || 0, state.tg.z - 0.32);
+  standPost.scale.y = (T.position.y - (state.tg.y0 || 0)) / 1.9;
   const dx = T.position.x - prevX;
   for (const w of cartWheels) w.rotation.z -= dx / 0.10;
 }
@@ -442,6 +475,9 @@ function updateThrowAndAxe(dt, sdt) {
 }
 
 export function startArcade() {
+  state.map = 'lane';
+  setStage(null);
+  state.tg.y0 = 0;
   state.gameMode = 'arcade';
   state.challengeValid = false;
   state.score = 0;
@@ -470,7 +506,6 @@ export function startArcade() {
   state.tgWobble.amp = 0;
   T.rotation.set(0, 0, 0);
   standPost.rotation.set(0, 0, 0);
-  tgShakeFx.visible = false;
   T.visible = standGrp.visible = false;
   T.position.set(0, 1.9, -200);
   standGrp.position.set(0, 0, -200.32);

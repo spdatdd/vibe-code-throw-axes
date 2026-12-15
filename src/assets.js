@@ -5,7 +5,9 @@ import { createStoneTexture, createWoodTexture } from './textures.js';
 import { makeToonMaterial } from './shaders.js';
 import { MeshoptDecoder } from './meshopt_decoder.module.js';
 import { GRASS_BILLBOARDS, TREE_BILLBOARDS, createTreeBillboardMesh } from './forest.js';
-import { laneCenterX, terrainHeight } from './terrain.js';
+import { FALL, inFallsLane, inRiverView, laneCenterX, riverInfo, riverSpot, terrainHeight } from './terrain.js';
+import { addWaterObstacle, buildRiver } from './river.js';
+import { registerVeg } from './vegetation.js';
 import { buildGroundDetail } from './groundDetail.js';
 
 // ================= TẢI MODEL GLB TỪ ASSETS =================
@@ -895,12 +897,12 @@ export function buildEnvironment() {
       items: []
     });
   });
-  const ROCK_COUNT = 26;
+  const ROCK_COUNT = 40;
   const rocks = [];
 
   for (let i = 0; i < ROCK_COUNT; i++) {
-    const z = -rnd() * 88 + 2;
-    const x = laneCenterX(z) + (rnd() < 0.5 ? -1 : 1) * (3.6 + rnd() * 6);
+    const z = -rnd() * 100 + 6;
+    const x = laneCenterX(z) + (rnd() < 0.5 ? -1 : 1) * (3.6 + Math.pow(rnd(), 1.3) * 14);
     const k = 1.1 + rnd() * 0.9;
     const rotY = rnd() * Math.PI * 2;
     const v = rockVariants[i % rockVariants.length];
@@ -920,6 +922,50 @@ export function buildEnvironment() {
     scene.add(boxAnchor);
     ENV_COLLIDERS.push({ kind: 'rock', box: offsetBox(lb, boxAnchor.position) });
     rocks.push({ x, z });
+  }
+  // Đá ven sông: đá cuội hai bờ, tảng đá giữa dòng và đá lớn đổ dưới chân thác
+  {
+    const steep = (x, z) => Math.abs(terrainHeight(x + 1, z) - terrainHeight(x - 1, z)) + Math.abs(terrainHeight(x, z + 1) - terrainHeight(x, z - 1));
+    const addRock = (x, z, k, sink) => {
+      if (inFallsLane(x, z, k * 0.6)) return;               // màn thác: không chắn đường ném
+      const v = rockVariants[Math.floor(rnd() * rockVariants.length)];
+      const rotY = rnd() * Math.PI * 2;
+      // bám theo đất ngay dưới tâm đá (lấy điểm thấp nhất quanh chân sẽ kéo đá ở mép bờ chìm xuống lòng sông)
+      const hc = terrainHeight(x, z);
+      const gy = Math.max(Math.min(terrainHeight(x - 0.5 * k, z), terrainHeight(x + 0.5 * k, z), terrainHeight(x, z - 0.5 * k), terrainHeight(x, z + 0.5 * k)), hc - 0.2 * k) + (0.2 - sink) * k; // model đá dẹt, gốc ở giữa: nâng lên cho nhô khỏi đất
+      instPos.set(x, gy, z);
+      instEuler.set((rnd() - 0.5) * 0.4, rotY, (rnd() - 0.5) * 0.4);
+      instQuat.setFromEuler(instEuler);
+      instScale.set(k * (0.9 + rnd() * 0.3), k * (1.1 + rnd() * 0.7), k * (0.9 + rnd() * 0.3));
+      v.items.push(new THREE.Matrix4().compose(instPos, instQuat, instScale));
+      rocks.push({ x, z });
+    };
+    for (let i = 0; i < 420; i++) {                        // cuội & đá hai bờ, sát mép nước, thành từng cụm
+      const sp = riverSpot(rnd, 0.0, 3.0, 0.3);
+      if (steep(sp.x, sp.z) > 5) continue;
+      addRock(sp.x, sp.z, 0.9 + Math.pow(rnd(), 1.8) * 2.2, 0.12);
+      // vài viên nhỏ quây quanh viên lớn
+      for (let j = 0, m = Math.floor(rnd() * 3); j < m; j++) {
+        const a = rnd() * Math.PI * 2, d = 0.7 + rnd() * 1.2;
+        addRock(sp.x + Math.cos(a) * d * 1.3, sp.z + Math.sin(a) * d * 1.3, 0.45 + rnd() * 0.6, 0.15);
+      }
+    }
+    for (let i = 0; i < 90; i++) {                         // tảng đá lớn rải trên bờ, xa mép nước hơn
+      const sp = riverSpot(rnd, 2.5, 9, 0.3);
+      if (steep(sp.x, sp.z) > 5) continue;
+      addRock(sp.x, sp.z, 1.8 + rnd() * 1.8, 0.25);
+    }
+    for (let i = 0; i < 26; i++) {                         // tảng đá giữa dòng nhô lên khỏi mặt nước
+      const sp = riverSpot(rnd, -sp0(), 0, 0.2);
+      const k = 1.3 + rnd() * 1.0;
+      addRock(sp.x, sp.z, k, 0.1);
+      addWaterObstacle(sp.x, sp.z, k * 0.45);                // nước va vào đá tạo gợn sóng (river.js)
+    }
+    for (let i = 0; i < 16; i++) {                         // đá lớn sụp dưới chân vách thác
+      const u = -4 - rnd() * 8, v = (rnd() < 0.5 ? -1 : 1) * (FALL.w + 2 + rnd() * 10);
+      addRock(FALL.x + FALL.d.x * u + FALL.p.x * v, FALL.z + FALL.d.z * u + FALL.p.z * v, 1.6 + rnd() * 2.2, 0.2);
+    }
+    function sp0() { return 1.2 + rnd() * 2.5; }
   }
   for (const v of rockVariants) {
     if (!v.items.length) continue;
@@ -950,7 +996,7 @@ export function buildEnvironment() {
   };
 
   // Rừng dày bao quanh: cây dày đặc sát hai bên đường và cả phía sau người chơi, thưa dần ra xa
-  const TREE_COUNT = 440;
+  const TREE_COUNT = 1120;                                   // tối đa; thanh Mật độ trong Cài đặt ẩn bớt
   const placed = [];
   for (let tries = 0; placed.length < TREE_COUNT && tries < TREE_COUNT * 15; tries++) {
     const sp = pickSpecies();
@@ -968,12 +1014,37 @@ export function buildEnvironment() {
     const minGap = Math.abs(rx) < 18 ? 2.3 : 3.4;
     if (placed.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
     if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 2.2)) continue;
-    placed.push({ x, z });
-    sp.spawns.push({ x, z, s, halfW, y: terrainHeight(x, z) - 0.15 });
+    const riv = riverInfo(x, z);
+    if (riv && riv.d < riv.w + 2.5) continue;               // không mọc giữa lòng sông
+    if (inRiverView(x, z)) continue;                        // giữ thoáng tầm nhìn về phía thác
+    if (inFallsLane(x, z, 1.2 + halfW * 0.5)) continue;     // màn thác: không chắn đường ném
+    // cây sát đường ném luôn hiện và có va chạm; cây xa hơn thưa/dày theo Cài đặt
+    const core = Math.abs(rx) < 14;
+    placed.push({ x, z, core });
+    sp.spawns.push({ x, z, s, halfW, core, y: terrainHeight(x, z) - 0.15 });
+  }
+
+  // Rừng ven sông và trên cao nguyên đầu thác
+  for (let i = 0, tries = 0; i < 380 && tries < 5000; tries++) {
+    const r = riverSpot(rnd, 3.5, 34, 0.3);
+    const ri = riverInfo(r.x, r.z);
+    if (ri && ri.d < ri.w + 3) continue;
+    const g = Math.abs(terrainHeight(r.x + 1.5, r.z) - terrainHeight(r.x - 1.5, r.z)) + Math.abs(terrainHeight(r.x, r.z + 1.5) - terrainHeight(r.x, r.z - 1.5));
+    if (g > 3.5) continue;                                    // không mọc trên vách đá
+    if (inRiverView(r.x, r.z)) continue;
+    if (inFallsLane(r.x, r.z, 4)) continue;
+    if (placed.some(p => Math.hypot(p.x - r.x, p.z - r.z) < 3.2)) continue;
+    const sp = pickSpecies();
+    const height = sp.h[0] + rnd() * (sp.h[1] - sp.h[0]);
+    const s = height / sp.spec.h;
+    placed.push({ x: r.x, z: r.z, core: false });
+    sp.spawns.push({ x: r.x, z: r.z, s, halfW: sp.spec.w * s * 0.5, core: false, y: terrainHeight(r.x, r.z) - 0.15 });
+    i++;
   }
 
   for (const sp of SPECIES) {
     if (!sp.spawns.length) continue;
+    sp.spawns.sort((a, b) => b.core - a.core);
     const mesh = createTreeBillboardMesh(sp.spec, sp.spawns.length);
     scene.add(mesh);
     sp.spawns.forEach((t, i) => {
@@ -982,6 +1053,7 @@ export function buildEnvironment() {
       instScale.setScalar(t.s);
       instMat.compose(instPos, instQuat, instScale);
       mesh.setMatrixAt(i, instMat);
+      if (!t.core) return;
 
       // Va chạm: hộp quanh thân và tán (thu hẹp vì ảnh có nhiều khoảng trống giữa cành)
       const r = Math.max(0.6, t.halfW * 0.55);
@@ -993,11 +1065,12 @@ export function buildEnvironment() {
       ENV_COLLIDERS.push({ kind: 'tree', box: offsetBox(lb, boxAnchor.position) });
     });
     mesh.instanceMatrix.needsUpdate = true;
+    registerVeg(mesh, sp.spawns.filter(t => t.core).length);
   }
 
   // Cỏ dại chân thực: cụm cỏ Poly Haven render thành billboard (xem forest.js), 2 tam giác/bụi, gió chạy trên GPU
   {
-    const GRASS_COUNT = 1500;
+    const GRASS_COUNT = 5200;
     const kinds = GRASS_BILLBOARDS.map(spec => ({ spec, items: [] }));
     let placedGrass = 0;
     for (let tries = 0; placedGrass < GRASS_COUNT && tries < GRASS_COUNT * 4; tries++) {
@@ -1012,6 +1085,14 @@ export function buildEnvironment() {
       kind.items.push({ x, z, y: terrainHeight(x, z) - 0.03, s: 1.5 + rnd() * 1.1 });
       placedGrass++;
     }
+    // cỏ ven sông, dày sát mép nước
+    for (let i = 0; i < 1800; i++) {
+      const r = riverSpot(rnd, 0.6, 16 * Math.pow(rnd(), 1.5) + 1, 0.3);
+      const ri = riverInfo(r.x, r.z);
+      if (ri && ri.d < ri.w + 0.5) continue;
+      const kind = kinds[Math.floor(rnd() * kinds.length)];
+      kind.items.push({ x: r.x, z: r.z, y: terrainHeight(r.x, r.z) - 0.03, s: 1.4 + rnd() * 1.2 });
+    }
     for (const kind of kinds) {
       if (!kind.items.length) continue;
       const mesh = createTreeBillboardMesh(kind.spec, kind.items.length, { dir: 'grass', sway: 0.35, castShadow: false, brightness: 1.35 });
@@ -1024,8 +1105,12 @@ export function buildEnvironment() {
       });
       mesh.instanceMatrix.needsUpdate = true;
       scene.add(mesh);
+      registerVeg(mesh);
     }
   }
+
+  // Sông, thác nước (river.js)
+  buildRiver();
 
   // Chi tiết nền rừng: gỗ đổ, gốc cây cụt, rễ, cành khô, dương xỉ, bụi thấp, hoa dại (xem groundDetail.js)
   buildGroundDetail({ logs: ASSETS.forest_logs, plants: ASSETS.forest_plants }, {

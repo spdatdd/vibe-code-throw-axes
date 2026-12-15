@@ -5,8 +5,8 @@ import { state, addScore } from './state.js';
 import { tr } from './i18n.js';
 import { SFX } from './audio.js';
 import { scene } from './scene.js';
-import { terrainHeight } from './terrain.js';
-import { createToonRingMaterial, makeToonMaterial } from './shaders.js';
+import { groundHeight } from './stage.js'; // độ cao đất theo toạ độ thế giới (kể cả khi khu rừng bị dời/xoay)
+import { makeToonMaterial } from './shaders.js';
 import { makeAxe, getAxeShape, ENV_COLLIDERS, T, TR } from './assets.js';
 import { pop, updHUD } from './hud.js';
 import { EL_DEFAULT, EL_PULL, FLIGHT_H, elPitch, aimVec, flightStep, launchSpin, tipOf } from './aim.js';
@@ -15,15 +15,60 @@ import { clearTrail, pushTrailPoint, setReadyVisible } from './render.js';
 import { arcadeHits, arcadeOnLaunch, pickBotTarget, predictTargetPos } from './arcade.js';
 
 // ================= VẬT LÝ NÉM & VA CHẠM =================
-const chipGeo = new THREE.BoxGeometry(0.065, 0.065, 0.065);
-const chipOutlineGeo = new THREE.BoxGeometry(0.082, 0.082, 0.082);
-const chipOutlineMat = new THREE.MeshBasicMaterial({ color: 0x111827, side: THREE.BackSide });
-const chipMat = makeToonMaterial(0xe2b170);
-const dirtMat = makeToonMaterial(0x6b5134);
-const stoneMat = makeToonMaterial(0x9ca3af);
+// Mảnh vụn chân thực: hộp đơn vị co giãn theo từng mảnh (dăm gỗ dài mỏng, cục đất/đá nhỏ)
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const stdMat = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
+// Gỗ tươi trong lõi sáng màu hơn mặt bia đã phơi nắng
+const woodMats = [0xdcbf93, 0xcfa978, 0xbb915f, 0xe6cfa6, 0xa47a4c].map(c => stdMat(c));
+const dirtMat = stdMat(0x5a4530, 1);
+const stoneMat = stdMat(0x8d8a84, 0.85);
 const emberMat = makeToonMaterial(0xff922b, 0xe8590c);
-const sparkMat = makeToonMaterial(0x22d3ee, 0x0891b2);
-const ringGeo = new THREE.RingGeometry(0.08, 0.15, 24);
+
+/** Ảnh canvas bông bụi mềm cho mùn cưa (tâm đặc, mép tan dần). */
+function makeDustTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const dustTex = makeDustTexture();
+
+/** Ảnh canvas vết rìu bổ: khe tối ở giữa, hai mép thớ gỗ bị xé sáng màu, đầu khe vuốt nhọn. */
+function makeGougeTexture() {
+  const W = 64, H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  for (let y = 0; y < H; y++) {
+    const u = y / (H - 1);
+    const taper = Math.pow(Math.sin(Math.PI * u), 0.55); // nhọn hai đầu
+    const fray = 10 * taper * (0.7 + Math.random() * 0.6); // mép xé tơi
+    const slit = 3.2 * taper + 0.6;
+    g.fillStyle = 'rgba(214,180,128,0.85)';
+    g.fillRect(W / 2 - slit - fray, y, (slit + fray) * 2, 1);
+    g.fillStyle = 'rgba(120,84,48,0.9)';
+    g.fillRect(W / 2 - slit - 1.6, y, (slit + 1.6) * 2, 1);
+    g.fillStyle = 'rgba(28,18,10,1)';
+    g.fillRect(W / 2 - slit, y, slit * 2, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+const gougeMat = new THREE.MeshStandardMaterial({
+  map: makeGougeTexture(), transparent: true, depthWrite: false, roughness: 0.95, metalness: 0,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+});
+const gougeGeo = new THREE.PlaneGeometry(0.06, 0.17);
+const MAX_GOUGES = 24;
+const dustL = [];
 
 // Chu kỳ animation ném rìu 3 giây (0–0.5s lấy đà, 0.5–0.72s vung & thả, 0.72–1.85s theo đà, 1.85–3.0s hồi về)
 export function startThrow(dx, dy, hold) {
@@ -198,7 +243,7 @@ export function autoFire() {
   const predTarget = tFly => {
     const tHit = state.tg.t + 0.72 + tFly * slow;
     const px = Math.sin(tHit * (state.tg.spdX || 0.8)) * state.tg.ampX;
-    const py = Math.max(TR_R + 0.1, 1.9 + Math.sin(tHit * 1.1) * state.tg.amp);
+    const py = Math.max(TR_R + 0.1, 1.9 + Math.sin(tHit * 1.1) * state.tg.amp) + (state.tg.y0 || 0);
     const rz = TR.rotation.z + state.tg.rs * (0.72 + tFly * slow);
     const c = Math.cos(rz);
     const s = Math.sin(rz);
@@ -231,7 +276,7 @@ export function autoFire() {
           -spTry * Math.cos(pit) * Math.cos(yaw)
         );
         let s = 0;
-        for (; s < 260 && pos.z > hitZ + cfg.tipZ && pos.y > 0; s++) {
+        for (; s < 260 && pos.z > hitZ + cfg.tipZ && pos.y > Math.min(0, state.tg.y0 || 0) - 0.5; s++) { // bia có thể thấp hơn chỗ đứng (màn thác)
           vel.y -= state.phys.grav * 0.01;
           vel.multiplyScalar(1 - (state.phys.drag / effMass) * 0.01);
           pos.addScaledVector(vel, 0.01);
@@ -275,28 +320,50 @@ function fail() {
   }
 }
 
-function chips(p, n, mat = chipMat, speed = 3, comic = true) {
+/**
+ * Mảnh vụn văng ra từ điểm chạm. kind: 'wood' (dăm gỗ dài mỏng, rơi nằm lại trên đất),
+ * 'dirt' | 'stone' | 'ember' (cục nhỏ). dust: số bông mùn cưa/bụi bốc lên.
+ */
+function chips(p, n, kind = 'wood', speed = 3, dust = 0) {
+  const wood = kind === 'wood';
+  const mat = kind === 'dirt' ? dirtMat : kind === 'stone' ? stoneMat : kind === 'ember' ? emberMat : null;
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(chipGeo, mat);
-    if (comic) m.add(new THREE.Mesh(chipOutlineGeo, chipOutlineMat));
+    const m = new THREE.Mesh(unitBox, wood ? woodMats[(Math.random() * woodMats.length) | 0] : mat);
+    if (wood) m.scale.set(0.006 + Math.random() * 0.012, 0.003 + Math.random() * 0.004, 0.035 + Math.random() * 0.09);
+    else { const k = 0.02 + Math.random() * 0.03; m.scale.set(k, k * (0.5 + Math.random() * 0.5), k * (0.7 + Math.random() * 0.5)); }
     m.position.copy(p);
+    m.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+    m.castShadow = true;
     scene.add(m);
     state.chipsL.push({
-      m,
-      v: new THREE.Vector3((Math.random() - 0.5) * speed, Math.random() * speed, Math.random() * speed),
-      l: 0.55 + Math.random() * 0.45
+      m, wood,
+      v: new THREE.Vector3((Math.random() - 0.5) * speed * 1.2, Math.random() * speed * 0.8 + 0.4, (0.3 + Math.random() * 0.7) * speed),
+      w: new THREE.Vector3((Math.random() - 0.5) * 28, (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 28),
+      l: wood ? 3 + Math.random() * 1.5 : 0.6 + Math.random() * 0.5,
+      landed: false
+    });
+  }
+  const col = kind === 'dirt' ? 0x6e5a44 : kind === 'stone' ? 0x9a978f : 0xcdb38a;
+  for (let i = 0; i < dust; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: col, transparent: true, depthWrite: false, opacity: 0 }));
+    sp.position.copy(p);
+    scene.add(sp);
+    dustL.push({
+      sp, t: 0, dur: 0.7 + Math.random() * 0.6, s0: 0.05 + Math.random() * 0.05, s1: 0.25 + Math.random() * 0.25,
+      v: new THREE.Vector3((Math.random() - 0.5) * 0.9, 0.15 + Math.random() * 0.5, 0.2 + Math.random() * 0.7)
     });
   }
 }
 
-function spawnRing(p, color = 0x00f0ff, maxScale = 4.5) {
-  const ox = p.x - T.position.x;
-  const oy = p.y - T.position.y;
-  const mat = createToonRingMaterial(color, ox, oy, TR_R - 0.02);
-  const m = new THREE.Mesh(ringGeo, mat);
-  m.position.set(ox, oy, state.targetFrontZ + 0.03);
-  T.add(m);
-  state.fx.push({ m, t: 0, dur: 0.36, maxScale });
+/** Vết rìu bổ in lại trên mặt bia (con của TR nên xoay theo bia), giữ tối đa MAX_GOUGES vết. */
+function addGouge(lx, ly, rotZ) {
+  const m = new THREE.Mesh(gougeGeo, gougeMat);
+  m.position.set(lx, ly, state.targetFrontZ + 0.004);
+  m.rotation.z = rotZ;
+  TR.add(m);
+  state.gouges = state.gouges || [];
+  state.gouges.push(m);
+  if (state.gouges.length > MAX_GOUGES) TR.remove(state.gouges.shift());
 }
 
 function impactScale(a) {
@@ -325,16 +392,16 @@ function bounce(a, tip, hitTarget = true, kind = 'target', nx = 0, nz = 1) {
   fail();
   if (kind === 'tree' || kind === 'stand') {
     SFX.woodHit(0.6);
-    chips(tip, 6, chipMat, 3.8, hitTarget);
+    chips(tip, 6, 'wood', 3.8, 3);
   } else if (kind === 'bonfire') {
     SFX.bounce();
-    chips(tip, 7, emberMat, 4.4, false);
+    chips(tip, 7, 'ember', 4.4);
   } else if (kind === 'rock') {
     SFX.bounce();
-    chips(tip, 6, stoneMat, 4.0, false);
+    chips(tip, 6, 'stone', 4.0, 2);
   } else {
     SFX.bounce();
-    chips(tip, 6, sparkMat, 4.2, hitTarget);
+    chips(tip, 6, 'wood', 3.4, 3);
   }
   if (hitTarget) {
     state.tgRecoil = Math.max(state.tgRecoil, 0.05 * imp);
@@ -411,14 +478,8 @@ function stick(a, tip) {
   }
   SFX.stick(state.streak, pts);
   const woodCount = bull ? 20 : pts >= 50 ? 16 : 12;
-  chips(tip, woodCount);
-  if (bull || state.streak >= 2 || pts >= 50) {
-    chips(tip, bull ? 18 : state.streak >= 2 ? 12 : 6, sparkMat, bull ? 6.2 : 5.0);
-  }
-  spawnRing(tip, bull ? 0x00ff9d : state.streak >= 2 ? 0xe879f9 : 0x00f0ff, bull ? 6.5 : 4.2);
-  if (bull || state.streak >= 2) {
-    spawnRing(tip, 0xfef08a, bull ? 4.2 : 2.6);
-  }
+  chips(tip, woodCount, 'wood', bull ? 4.2 : 3.4, bull ? 8 : 5);
+  addGouge(lx, ly, piv.rotation.z);
   state.hitstop = Math.max(state.hitstop, bull ? 0.075 : state.streak >= 2 ? 0.045 : 0.025);
   const hudEl = document.getElementById('hud');
   if (hudEl) {
@@ -575,7 +636,7 @@ export function stepAxe(dt) {
         if (wz < gMinZ) gMinZ = wz; if (wz > gMaxZ) gMaxZ = wz;
       }
       // mặt đất theo địa hình (đường ném phẳng y = 0, ngoài rừng gồ ghề/đồi)
-      const gGround = terrainHeight(a.p.x, a.p.z);
+      const gGround = groundHeight(a.p.x, a.p.z);
       if (gMinY < gGround + 0.02) {
         const dy = gGround + 0.02 - gMinY;
         a.p.y += dy;
@@ -778,7 +839,7 @@ export function stepAxe(dt) {
     }
 
     a.pz = tip.z;
-    const groundY = terrainHeight(a.p.x, a.p.z);
+    const groundY = groundHeight(a.p.x, a.p.z);
     if (a.mode !== 'dead' && a.mode !== 'ground' && minY < groundY + 0.05) {
       if (a.mode === 'fly') pop(tr('miss'), new THREE.Vector3(a.p.x, groundY + 0.4, a.p.z), '#ffb3a0', 24);
       fail();
@@ -801,7 +862,7 @@ export function stepAxe(dt) {
         a.mode = 'dead';
         a.life = 0.35;
         SFX.thud();
-        chips(new THREE.Vector3(a.p.x, groundY + 0.05, a.p.z), 10, dirtMat, 3.0);
+        chips(new THREE.Vector3(a.p.x, groundY + 0.05, a.p.z), 10, 'dirt', 2.4, 4);
       } else {
         const m = a.mass || 1;
         const side = Math.abs(a.roll) > 0.04
@@ -818,7 +879,7 @@ export function stepAxe(dt) {
         a.targetRoll = side * Math.PI * 0.5;
         a.rollSp = (a.rollSp || 0) * 0.4 + side * (2.6 / m);
         SFX.thud();
-        chips(a.p, 5, dirtMat, 2.4);
+        chips(a.p, 5, 'dirt', 2.0, 3);
       }
     }
 
@@ -843,26 +904,40 @@ export function stepAxe(dt) {
 
 export function stepChips(dt) {
   for (const c of state.chipsL) {
-    c.v.y -= 12 * dt;
-    c.m.position.addScaledVector(c.v, dt);
-    c.m.rotation.x += 8 * dt;
-    c.m.rotation.y += 6 * dt;
     c.l -= dt;
+    if (!c.landed) {
+      c.v.y -= 9.8 * dt;
+      if (c.wood) c.v.multiplyScalar(Math.exp(-dt * 1.4)); // dăm gỗ nhẹ, cản gió nhiều
+      c.m.position.addScaledVector(c.v, dt);
+      c.m.rotation.x += c.w.x * dt;
+      c.m.rotation.y += c.w.y * dt;
+      c.m.rotation.z += c.w.z * dt;
+      const gy = groundHeight(c.m.position.x, c.m.position.z) + 0.004;
+      if (c.m.position.y < gy) {
+        c.m.position.y = gy;
+        c.landed = true;
+        c.m.rotation.x = Math.PI / 2 * Math.round(c.m.rotation.x / (Math.PI / 2)); // nằm bẹp xuống đất
+        c.m.rotation.z = 0;
+        if (!c.wood) c.l = Math.min(c.l, 0.3);
+      }
+    }
+    if (c.l < 0.4) c.m.scale.multiplyScalar(Math.max(0, 1 - dt * 6));
     if (c.l <= 0) scene.remove(c.m);
   }
   state.chipsL = state.chipsL.filter(c => c.l > 0);
 
-  for (const f of state.fx) {
-    f.t += dt;
-    const u = Math.min(1, f.t / f.dur);
-    const sc = 1 + u * f.maxScale;
-    f.m.scale.setScalar(sc);
-    if (f.m.material.uniforms?.uProgress) f.m.material.uniforms.uProgress.value = u;
-    if (f.m.material.uniforms?.uScale) f.m.material.uniforms.uScale.value = sc;
-    if (f.t >= f.dur) {
-      if (f.m.parent) f.m.parent.remove(f.m);
-      f.m.material.dispose();
+  for (let i = dustL.length - 1; i >= 0; i--) {
+    const d = dustL[i];
+    d.t += dt;
+    const u = Math.min(1, d.t / d.dur);
+    d.v.multiplyScalar(Math.exp(-dt * 2.5));
+    d.sp.position.addScaledVector(d.v, dt);
+    d.sp.scale.setScalar(d.s0 + (d.s1 - d.s0) * Math.sqrt(u));
+    d.sp.material.opacity = 0.55 * Math.min(1, u * 6) * (1 - u);
+    if (u >= 1) {
+      scene.remove(d.sp);
+      d.sp.material.dispose();
+      dustL.splice(i, 1);
     }
   }
-  state.fx = state.fx.filter(f => f.t < f.dur);
 }
