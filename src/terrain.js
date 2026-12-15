@@ -53,9 +53,20 @@ const smooth = (a, b, v) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Tâm đường mòn (x) tại z: uốn lượn nhẹ (~1 m) trong vùng ném để bia vẫn nằm giữa đường,
+ * cong rõ hơn ở xa phía sau bia và sau lưng người chơi. Shader mặt đất (scene.js) có bản GLSL giống hệt.
+ */
+export function laneCenterX(z) {
+  const far = smooth(-34, -75, z);
+  const back = smooth(6, 30, z);
+  const amp = 0.9 + 7 * far + 3.5 * back;
+  return amp * (Math.sin(z * 0.07 + 0.9) * 0.75 + Math.sin(z * 0.13 + 2.1) * 0.25);
+}
+
 /** Khoảng cách (m) từ điểm (x, z) tới hành lang phẳng của đường ném. */
 function corridorDist(x, z) {
-  const dx = Math.max(0, Math.abs(x) - LANE_FLAT_X);
+  const dx = Math.max(0, Math.abs(x - laneCenterX(z)) - LANE_FLAT_X);
   const dz = Math.max(0, z - LANE_FLAT_Z1, LANE_FLAT_Z0 - z);
   return Math.hypot(dx, dz);
 }

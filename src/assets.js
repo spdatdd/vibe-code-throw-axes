@@ -5,7 +5,8 @@ import { createStoneTexture, createWoodTexture } from './textures.js';
 import { makeToonMaterial } from './shaders.js';
 import { MeshoptDecoder } from './meshopt_decoder.module.js';
 import { GRASS_BILLBOARDS, TREE_BILLBOARDS, createTreeBillboardMesh } from './forest.js';
-import { terrainHeight } from './terrain.js';
+import { laneCenterX, terrainHeight } from './terrain.js';
+import { buildGroundDetail } from './groundDetail.js';
 
 // ================= TẢI MODEL GLB TỪ ASSETS =================
 export const ASSETS = {};
@@ -196,7 +197,9 @@ export function loadGLBs(onProgress) {
     target_real: 'assets/model/target_real.glb',
     target_stump_real: 'assets/model/target_stump_real.glb',
     target_stand: 'assets/model/target_stand.glb',
-    rocks_real: 'assets/model/rocks_real.glb'
+    rocks_real: 'assets/model/rocks_real.glb',
+    forest_logs: 'assets/model/forest_logs.glb',
+    forest_plants: 'assets/model/forest_plants.glb'
   };
   const entries = Object.entries(files);
   let done = 0;
@@ -605,35 +608,8 @@ export function getAxeShape(typeKey = AXE_TYPES[state.axeIdx].key) {
 // Bia: nhóm T (vị trí) > TR (xoay quanh trục Z) + giá đỡ target_stand
 export const T = new THREE.Group();
 export const TR = new THREE.Group();
-export const tgShakeFx = new THREE.Group();
 scene.add(T);
 T.add(TR);
-T.add(tgShakeFx);
-{
-  const inkM = new THREE.MeshBasicMaterial({ color: 0x11131c, fog: false });
-  const fillM = new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false });
-  const addArc = (radius, arcLen, rotZ, zOff = 0) => {
-    const gInk = new THREE.TorusGeometry(radius, 0.036, 4, 14, arcLen);
-    const gFill = new THREE.TorusGeometry(radius, 0.019, 4, 14, arcLen);
-    const mInk = new THREE.Mesh(gInk, inkM);
-    const mFill = new THREE.Mesh(gFill, fillM);
-    mInk.rotation.z = rotZ;
-    mFill.rotation.z = rotZ;
-    mInk.position.z = zOff;
-    mFill.position.z = zOff + 0.012;
-    tgShakeFx.add(mInk, mFill);
-  };
-  const sideArc = Math.PI * 0.46;
-  // Hai cặp vạch rung comic bên trái và bên phải bia
-  addArc(TR_R + 0.14, sideArc, -sideArc * 0.5, 0.02);
-  addArc(TR_R + 0.27, sideArc * 0.72, -sideArc * 0.36, 0.02);
-  addArc(TR_R + 0.14, sideArc, Math.PI - sideArc * 0.5, 0.02);
-  addArc(TR_R + 0.27, sideArc * 0.72, Math.PI - sideArc * 0.36, 0.02);
-  // Vạch rung nhỏ phía trên bia
-  const topArc = Math.PI * 0.28;
-  addArc(TR_R + 0.15, topArc, Math.PI * 0.5 - topArc * 0.5, 0.02);
-  tgShakeFx.visible = false;
-}
 
 export const standGrp = new THREE.Group();
 scene.add(standGrp);
@@ -923,8 +899,8 @@ export function buildEnvironment() {
   const rocks = [];
 
   for (let i = 0; i < ROCK_COUNT; i++) {
-    const x = (rnd() < 0.5 ? -1 : 1) * (3.6 + rnd() * 6);
     const z = -rnd() * 88 + 2;
+    const x = laneCenterX(z) + (rnd() < 0.5 ? -1 : 1) * (3.6 + rnd() * 6);
     const k = 1.1 + rnd() * 0.9;
     const rotY = rnd() * Math.PI * 2;
     const v = rockVariants[i % rockVariants.length];
@@ -984,11 +960,12 @@ export function buildEnvironment() {
     const halfW = sp.spec.w * s * 0.5;
     const minAbsX = Math.max(6.2, 4.2 + halfW * 0.8);
     const side = rnd() < 0.5 ? -1 : 1;
-    const x = side * (minAbsX + Math.pow(rnd(), 1.9) * 52);
+    const rx = side * (minAbsX + Math.pow(rnd(), 1.9) * 52);
     const z = 38 - rnd() * 158;
+    const x = laneCenterX(z) + rx; // bám theo đường mòn uốn lượn
     // Khoảng trống phía sau người chơi rộng hơn đường ném một chút để không che camera
-    if (z > 2 && Math.abs(x) < 7.5) continue;
-    const minGap = Math.abs(x) < 18 ? 2.3 : 3.4;
+    if (z > 2 && Math.abs(rx) < 7.5) continue;
+    const minGap = Math.abs(rx) < 18 ? 2.3 : 3.4;
     if (placed.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
     if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 2.2)) continue;
     placed.push({ x, z });
@@ -1026,8 +1003,8 @@ export function buildEnvironment() {
     for (let tries = 0; placedGrass < GRASS_COUNT && tries < GRASS_COUNT * 4; tries++) {
       const side = rnd() < 0.5 ? -1 : 1;
       const nearLane = rnd() < 0.7;
-      const x = side * (2.7 + (nearLane ? Math.pow(rnd(), 1.4) * 9 : rnd() * 22));
       const z = 2 - Math.pow(rnd(), 1.15) * 90;
+      const x = laneCenterX(z) + side * (2.7 + (nearLane ? Math.pow(rnd(), 1.4) * 9 : rnd() * 22));
       // chừa chỗ đống lửa hai bên bia
       if (Math.abs(Math.abs(x) - 3.25) < 0.85 && Math.abs(z + 14.4) < 1.2) continue;
       if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 1.0)) continue;
@@ -1049,4 +1026,20 @@ export function buildEnvironment() {
       scene.add(mesh);
     }
   }
+
+  // Chi tiết nền rừng: gỗ đổ, gốc cây cụt, rễ, cành khô, dương xỉ, bụi thấp, hoa dại (xem groundDetail.js)
+  buildGroundDetail({ logs: ASSETS.forest_logs, plants: ASSETS.forest_plants }, {
+    trees: placed,
+    rocks,
+    rnd,
+    addCollider: (x, y, z, box, rotY, k) => {
+      const base = { minX: box.min.x, maxX: box.max.x, minY: Math.max(0, box.min.y), maxY: box.max.y, minZ: box.min.z, maxZ: box.max.z };
+      const lb = transformedBounds(base, rotY, k);
+      const boxAnchor = new THREE.Group();
+      boxAnchor.position.set(x, y, z);
+      addBoxOverlay(boxAnchor, lb, 0x9e7bff, true);
+      scene.add(boxAnchor);
+      ENV_COLLIDERS.push({ kind: 'rock', box: offsetBox(lb, boxAnchor.position) });
+    }
+  });
 }

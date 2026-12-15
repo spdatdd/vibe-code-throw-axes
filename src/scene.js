@@ -74,7 +74,15 @@ const groundMat = new THREE.MeshStandardMaterial({
 const groundUniforms = {
   uDirtMap: { value: groundTex('dirt_color') },
   uDirtNormal: { value: groundTex('dirt_normal') },
-  uLane: { value: new THREE.Vector3(LANE_HALF_W, LANE_Z[0], LANE_Z[1]) }
+  uLane: { value: new THREE.Vector3(LANE_HALF_W, LANE_Z[0], LANE_Z[1]) },
+  // chi tiết: lá khô (Poly Haven "Forest Leaves 04"), sỏi (Poly Haven "Rocks Ground 03")
+  uLeafMap: { value: groundTex('leaves_color') },
+  uLeafNormal: { value: groundTex('leaves_normal') },
+  uGravelMap: { value: groundTex('gravel_color') },
+  uGravelNormal: { value: groundTex('gravel_normal') },
+  // thời tiết (dùng chung giá trị với cây/cỏ): mưa làm đất ướt + vũng nước, tuyết phủ trắng dần
+  uRainF: terrainShaderUniforms.uRainF,
+  uSnowF: terrainShaderUniforms.uSnowF
 };
 groundMat.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, groundUniforms);
@@ -97,6 +105,14 @@ groundMat.onBeforeCompile = shader => {
       uniform sampler2D uDirtMap;
       uniform sampler2D uDirtNormal;
       uniform vec3 uLane;
+      uniform sampler2D uLeafMap, uLeafNormal, uGravelMap, uGravelNormal;
+      uniform float uRainF, uSnowF;
+      float gLeafM, gGravM, gRut, gPud, gWet, gSnow, gLx;
+      // tâm đường mòn uốn lượn, giống laneCenterX() trong terrain.js
+      float gLaneX(float z) {
+        float amp = 0.9 + 7.0 * (1.0 - smoothstep(-75.0, -34.0, z)) + 3.5 * smoothstep(6.0, 30.0, z);
+        return amp * (sin(z * 0.07 + 0.9) * 0.75 + sin(z * 0.13 + 2.1) * 0.25);
+      }
       float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float gNoise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -113,7 +129,8 @@ groundMat.onBeforeCompile = shader => {
       gUvB = gp / 5.3 + vec2(0.37, 0.71);
       gMixAB = smoothstep(0.3, 0.7, gFbm(gp * 0.09));
       // đường ném: mép lượn nhẹ, hai đầu mờ dần
-      float edge = abs(gp.x) + (gFbm(gp * vec2(0.9, 0.35)) - 0.5) * 0.9;
+      gLx = gp.x - gLaneX(-gp.y);
+      float edge = abs(gLx) + (gFbm(gp * vec2(0.9, 0.35)) - 0.5) * 0.9;
       float zIn = smoothstep(uLane.y - 4.0, uLane.y + 4.0, -gp.y) * (1.0 - smoothstep(uLane.z - 4.0, uLane.z + 4.0, -gp.y));
       gLaneM = (1.0 - smoothstep(uLane.x - 0.45, uLane.x + 0.35, edge)) * zIn;
       vec4 forestC = mix(texture2D(map, gUvA), texture2D(map, gUvB), gMixAB);
@@ -129,20 +146,62 @@ groundMat.onBeforeCompile = shader => {
       float gRock = max(smoothstep(0.82, 0.62, vGroundNy), smoothstep(55.0, 80.0, vGroundY + gFbm(gp * 0.05) * 14.0));
       vec3 rockC = vec3(dot(dirtC.rgb, vec3(0.33))) * vec3(0.95, 0.97, 1.02) * 0.95;
       forestC.rgb = mix(forestC.rgb, rockC, gRock * smoothstep(1.5, 6.0, vGroundY));
-      diffuseColor *= mix(forestC, dirtC, gLaneM);`)
+      // lá khô từng mảng trên nền rừng (không phủ đường ném, núi cao)
+      gLeafM = smoothstep(0.42, 0.66, gFbm(gp * 0.11 + 3.0)) * (1.0 - gLaneM) * (1.0 - gHigh) * 0.9;
+      vec4 leafC = texture2D(uLeafMap, gp / 1.5 + vec2(0.13, 0.57));
+      leafC.rgb = mix(vec3(dot(leafC.rgb, vec3(0.3, 0.55, 0.15))), leafC.rgb, 0.6) * vec3(0.86, 0.82, 0.74);
+      forestC.rgb = mix(forestC.rgb, leafC.rgb, gLeafM * 0.85);
+      // đường ném: sỏi dọc hai mép và từng mảng, hai vệt bánh xe lún, vũng nước khi mưa
+      float laneEdge = smoothstep(uLane.x - 1.0, uLane.x - 0.1, abs(gLx));
+      gGravM = gLaneM * clamp(laneEdge * 0.85 + smoothstep(0.6, 0.78, gFbm(gp * 0.23 + 7.0)), 0.0, 1.0);
+      vec3 gravC = texture2D(uGravelMap, gp / 3.0 + vec2(0.71, 0.29)).rgb * vec3(0.8, 0.76, 0.72);
+      dirtC.rgb = mix(dirtC.rgb, gravC, gGravM);
+      float rutN = gFbm(gp * vec2(2.0, 0.25));
+      gRut = exp(-pow((abs(gLx + (rutN - 0.5) * 0.25) - 0.85) / 0.16, 2.0)) * gLaneM * (1.0 - gGravM) * smoothstep(0.25, 0.5, gFbm(gp * vec2(0.3, 0.06) + 2.0));
+      gWet = uRainF * (1.0 - uSnowF);
+      gPud = smoothstep(0.6, 0.66, gFbm(gp * 0.2 + 21.0) + gRut * 0.25) * gLaneM * gWet;
+      vec4 gC = mix(forestC, dirtC, gLaneM);
+      // đất ướt sẫm màu khi mưa, vũng nước tối hơn nữa
+      gC.rgb *= 1.0 - gWet * 0.38 - gPud * 0.3;
+      // tuyết: phủ dần theo cường độ, chỗ dốc & đường ném (bị dẫm) ít hơn, lốm đốm theo nhiễu
+      gSnow = smoothstep(0.15, 0.85, uSnowF * (1.25 - gLaneM * 0.45) + (gFbm(gp * 0.4 + 9.0) - 0.5) * 0.6) * smoothstep(0.55, 0.85, vGroundNy);
+      gC.rgb = mix(gC.rgb, vec3(0.9, 0.93, 0.97), gSnow);
+      diffuseColor *= gC;`)
     .replace('#include <fog_fragment>', `
       #ifdef USE_FOG
+        // vũng nước phản chiếu bầu trời (giả lập, không cần env map)
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 0.85, gPud * 0.55);
         // sương mù nhẹ hơn ở chỗ cao để dãy núi xa vẫn hiện mờ sau màn sương (phối cảnh không khí)
         float gFog = smoothstep(fogNear, fogFar * 3.4, fogDepth);
         gFog = mix(smoothstep(fogNear, fogFar, fogDepth), min(gFog, 0.66), smoothstep(6.0, 30.0, vGroundY));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, gFog);
       #endif`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.5, gWet);
+      roughnessFactor = mix(roughnessFactor, 0.06, gPud);`)
     .replace('#include <normal_fragment_maps>', `
       vec3 nF = mix(texture2D(normalMap, gUvA).xyz, texture2D(normalMap, gUvB).xyz, gMixAB);
+      nF = mix(nF, texture2D(uLeafNormal, gp / 1.5 + vec2(0.13, 0.57)).xyz, gLeafM);
       vec3 nD = mix(texture2D(uDirtNormal, gUvA * 0.97).xyz, texture2D(uDirtNormal, gUvB).xyz, gMixAB);
+      nD = mix(nD, texture2D(uGravelNormal, gp / 3.0 + vec2(0.71, 0.29)).xyz, gGravM);
       vec3 mapN = mix(nF, nD, gLaneM) * 2.0 - 1.0;
+      // vũng nước & tuyết phẳng mặt
+      mapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(gPud, gSnow * 0.8));
       mapN.xy *= normalScale;
-      normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);`);
+      normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);`)
+    // Ngoài vùng shadow map của mặt trời, mặt đất bị chiếu sáng 100% thành vệt trắng ở xa.
+    // Mờ dần bóng thật sang "bóng tán rừng" giả: phần lớn bị che, lốm đốm nắng lọt qua tán lá.
+    .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(
+      'directLight.color *= all( bvec2( directLight.visible, receiveShadow ) ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
+      `{
+        float gSh = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+        vec3 gSc = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
+        float gIn = smoothstep(0.0, 0.18, min(min(gSc.x, 1.0 - gSc.x), min(gSc.y, 1.0 - gSc.y))) * step(gSc.z, 1.0);
+        float gDap = smoothstep(0.56, 0.74, gFbm(gp * 0.21 + 5.0));
+        float gCanopy = mix(mix(0.2, 0.95, gDap), mix(0.35, 1.0, gDap), gLaneM);
+        gCanopy = mix(gCanopy, 1.0, smoothstep(8.0, 25.0, vGroundY));
+        directLight.color *= mix(gCanopy, gSh, gIn);
+      }`));
 };
 groundMat.customProgramCacheKey = () => 'real_ground';
 
@@ -281,6 +340,8 @@ const SKY_DAY = new THREE.Color(0x8edbff);
 const SKY_SUNSET = new THREE.Color(0xff9b66);
 const SKY_NIGHT = new THREE.Color(0x0c1428);
 const _skyC = new THREE.Color();
+const FOG_FOREST = new THREE.Color(0.30, 0.38, 0.33);
+const _fogForest = new THREE.Color();
 const _wtCol = new THREE.Color();
 const _treeSun = new THREE.Color();
 const _zenithDay = new THREE.Color(0x2b7de9);
@@ -330,7 +391,9 @@ export function updateAtmosphere(dt) {
   }
 
   scene.background.copy(_skyC);
-  scene.fog.color.copy(_skyC);
+  // sương rừng: tối và ngả xanh rêu hơn bầu trời (hơi ẩm dưới tán cây)
+  _fogForest.copy(FOG_FOREST).multiplyScalar(0.3 + 0.7 * dayF * (1 - w.rainF * 0.4));
+  scene.fog.color.copy(_skyC).multiplyScalar(0.62).lerp(_fogForest, 0.45);
   scene.fog.near = 25 - w.rainF * 9 - w.snowF * 7 - w.fogF * 19;
   scene.fog.far = 110 - w.rainF * 32 - w.snowF * 25 - w.fogF * 68;
 
