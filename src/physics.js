@@ -5,6 +5,7 @@ import { state, addScore } from './state.js';
 import { tr } from './i18n.js';
 import { SFX } from './audio.js';
 import { scene } from './scene.js';
+import { terrainHeight } from './terrain.js';
 import { createToonRingMaterial, makeToonMaterial } from './shaders.js';
 import { makeAxe, getAxeShape, ENV_COLLIDERS, T, TR } from './assets.js';
 import { pop, updHUD } from './hud.js';
@@ -573,17 +574,19 @@ export function stepAxe(dt) {
         if (wx < gMinX) gMinX = wx; if (wx > gMaxX) gMaxX = wx;
         if (wz < gMinZ) gMinZ = wz; if (wz > gMaxZ) gMaxZ = wz;
       }
-      if (gMinY < 0.02) {
-        const dy = 0.02 - gMinY;
+      // mặt đất theo địa hình (đường ném phẳng y = 0, ngoài rừng gồ ghề/đồi)
+      const gGround = terrainHeight(a.p.x, a.p.z);
+      if (gMinY < gGround + 0.02) {
+        const dy = gGround + 0.02 - gMinY;
         a.p.y += dy;
-        gMinY = 0.02;
+        gMinY = gGround + 0.02;
         gMaxY += dy;
         if (a.v.y < 0) a.v.y = 0;
       }
       collideEnv(a, gMinX, gMaxX, gMinY, gMaxY, gMinZ, gMaxZ);
 
       a.life -= h;
-      const settled = Math.abs(a.targetRoll - a.roll) < 0.05 && Math.abs(a.rollSp) < 0.35 && gMinY <= 0.03;
+      const settled = Math.abs(a.targetRoll - a.roll) < 0.05 && Math.abs(a.rollSp) < 0.35 && gMinY <= gGround + 0.03;
       if (settled || a.life <= 0) {
         a.roll = a.targetRoll;
         const cRlF = Math.cos(a.roll);
@@ -605,7 +608,7 @@ export function stepAxe(dt) {
           if (wz < fMinZ) fMinZ = wz; if (wz > fMaxZ) fMaxZ = wz;
         }
         if (Number.isFinite(fMinY)) {
-          const dy = 0.02 - fMinY;
+          const dy = gGround + 0.02 - fMinY;
           a.p.y += dy;
           fMinY += dy;
           fMaxY += dy;
@@ -775,14 +778,15 @@ export function stepAxe(dt) {
     }
 
     a.pz = tip.z;
-    if (a.mode !== 'dead' && a.mode !== 'ground' && minY < 0.05) {
-      if (a.mode === 'fly') pop(tr('miss'), new THREE.Vector3(a.p.x, 0.4, a.p.z), '#ffb3a0', 24);
+    const groundY = terrainHeight(a.p.x, a.p.z);
+    if (a.mode !== 'dead' && a.mode !== 'ground' && minY < groundY + 0.05) {
+      if (a.mode === 'fly') pop(tr('miss'), new THREE.Vector3(a.p.x, groundY + 0.4, a.p.z), '#ffb3a0', 24);
       fail();
-      const bladeFirst = minBladeY < 0.06 && minBladeY <= minBodyY - 0.18 && a.v.y < -2.5;
+      const bladeFirst = minBladeY < groundY + 0.06 && minBladeY <= minBodyY - 0.18 && a.v.y < -2.5;
       if (bladeFirst) {
         // Lưỡi rìu cắm sâu xuống đất tùy theo vận tốc rơi
         const sink = 0.18 + Math.min(0.10, Math.abs(a.v.y) * 0.012);
-        const dy = -sink - minBladeY;
+        const dy = groundY - sink - minBladeY;
         a.p.y += dy;
         a.v.set(0, 0, 0);
         a.sp = 0;
@@ -797,7 +801,7 @@ export function stepAxe(dt) {
         a.mode = 'dead';
         a.life = 0.35;
         SFX.thud();
-        chips(new THREE.Vector3(a.p.x, 0.05, a.p.z), 10, dirtMat, 3.0);
+        chips(new THREE.Vector3(a.p.x, groundY + 0.05, a.p.z), 10, dirtMat, 3.0);
       } else {
         const m = a.mass || 1;
         const side = Math.abs(a.roll) > 0.04
@@ -807,7 +811,7 @@ export function stepAxe(dt) {
             : (Math.random() < 0.5 ? -1 : 1);
         a.mode = 'ground';
         a.life = 1.6;
-        a.p.y += 0.02 - minY;
+        a.p.y += groundY + 0.02 - minY;
         a.v.y = 0;
         a.v.x *= 0.4;
         a.v.z *= 0.3;

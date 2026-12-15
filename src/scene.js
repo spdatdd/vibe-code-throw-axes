@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { createStoneTexture, createWoodTexture } from './textures.js';
 import { createFlameMaterial, createSkyDome, makeToonMaterial, botwShaderUniforms } from './shaders.js';
 import { setWeatherQuality, updateWeather, weatherGroup } from './weather.js';
+import { createTerrainGeometry } from './terrain.js';
 
 // ================= CẢNH 3D =================
 export const R = new THREE.WebGLRenderer({ antialias: true });
@@ -16,7 +17,7 @@ const SKY = 0xffc88a;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 25, 110);
 
-export const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+export const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 420);
 cam.position.set(0, CAM_Y, 0);
 scene.add(cam);
 scene.add(weatherGroup);
@@ -79,14 +80,20 @@ groundMat.onBeforeCompile = shader => {
   Object.assign(shader.uniforms, groundUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
-      varying vec2 vGround;`)
+      varying vec2 vGround;
+      varying float vGroundY;
+      varying float vGroundNy;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 gWorld = modelMatrix * vec4(position, 1.0);
       // (x, -z): cùng chiều với UV của mặt phẳng nên khung tiếp tuyến của normal map vẫn đúng
-      vGround = vec2(gWorld.x, -gWorld.z);`);
+      vGround = vec2(gWorld.x, -gWorld.z);
+      vGroundY = gWorld.y;
+      vGroundNy = normalize(mat3(modelMatrix) * objectNormal).y;`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
       varying vec2 vGround;
+      varying float vGroundY;
+      varying float vGroundNy;
       uniform sampler2D uDirtMap;
       uniform sampler2D uDirtNormal;
       uniform vec3 uLane;
@@ -116,7 +123,20 @@ groundMat.onBeforeCompile = shader => {
       // biến thiên lớn: chỗ nhiều rêu, chỗ đất khô
       gTint = gFbm(gp * 0.035 + 11.0);
       forestC.rgb *= mix(vec3(0.74, 0.88, 0.62), vec3(0.98, 0.98, 0.84), gTint);
+      // đồi núi xa: phủ rừng thông sẫm, sườn dốc & đỉnh cao lộ đá xám
+      float gHigh = smoothstep(4.0, 26.0, vGroundY);
+      forestC.rgb = mix(forestC.rgb, vec3(0.12, 0.17, 0.09) * (0.8 + 0.5 * gTint), gHigh * 0.85);
+      float gRock = max(smoothstep(0.82, 0.62, vGroundNy), smoothstep(55.0, 80.0, vGroundY + gFbm(gp * 0.05) * 14.0));
+      vec3 rockC = vec3(dot(dirtC.rgb, vec3(0.33))) * vec3(0.95, 0.97, 1.02) * 0.95;
+      forestC.rgb = mix(forestC.rgb, rockC, gRock * smoothstep(1.5, 6.0, vGroundY));
       diffuseColor *= mix(forestC, dirtC, gLaneM);`)
+    .replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        // sương mù nhẹ hơn ở chỗ cao để dãy núi xa vẫn hiện mờ sau màn sương (phối cảnh không khí)
+        float gFog = smoothstep(fogNear, fogFar * 3.4, fogDepth);
+        gFog = mix(smoothstep(fogNear, fogFar, fogDepth), min(gFog, 0.66), smoothstep(6.0, 30.0, vGroundY));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, gFog);
+      #endif`)
     .replace('#include <normal_fragment_maps>', `
       vec3 nF = mix(texture2D(normalMap, gUvA).xyz, texture2D(normalMap, gUvB).xyz, gMixAB);
       vec3 nD = mix(texture2D(uDirtNormal, gUvA * 0.97).xyz, texture2D(uDirtNormal, gUvB).xyz, gMixAB);
@@ -126,9 +146,9 @@ groundMat.onBeforeCompile = shader => {
 };
 groundMat.customProgramCacheKey = () => 'real_ground';
 
-const GROUND_SIZE = 300;
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), groundMat);
-ground.rotation.x = -Math.PI / 2;
+// Lưới địa hình (terrain.js): đường ném & chỗ đứng phẳng y = 0, gồ ghề - đồi - núi xa dần
+const groundGeo = createTerrainGeometry();
+const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = true;
 scene.add(ground);
 

@@ -5,6 +5,7 @@ import { createStoneTexture, createWoodTexture } from './textures.js';
 import { makeToonMaterial } from './shaders.js';
 import { MeshoptDecoder } from './meshopt_decoder.module.js';
 import { GRASS_BILLBOARDS, TREE_BILLBOARDS, createTreeBillboardMesh } from './forest.js';
+import { terrainHeight } from './terrain.js';
 
 // ================= TẢI MODEL GLB TỪ ASSETS =================
 export const ASSETS = {};
@@ -927,7 +928,10 @@ export function buildEnvironment() {
     const k = 1.1 + rnd() * 0.9;
     const rotY = rnd() * Math.PI * 2;
     const v = rockVariants[i % rockVariants.length];
-    instPos.set(x, 0, z);
+    // lún nhẹ theo độ dốc để chân đá không hở trên đất gồ ghề
+    const gy = Math.min(terrainHeight(x - 0.6 * k, z), terrainHeight(x + 0.6 * k, z),
+      terrainHeight(x, z - 0.6 * k), terrainHeight(x, z + 0.6 * k), terrainHeight(x, z));
+    instPos.set(x, gy, z);
     instEuler.set(0, rotY, 0);
     instQuat.setFromEuler(instEuler);
     instScale.setScalar(k);
@@ -935,7 +939,7 @@ export function buildEnvironment() {
 
     const lb = transformedBounds(v.baseBox, rotY, k);
     const boxAnchor = new THREE.Group();
-    boxAnchor.position.set(x, 0, z);
+    boxAnchor.position.set(x, gy, z);
     addBoxOverlay(boxAnchor, lb, 0x9e7bff, true);
     scene.add(boxAnchor);
     ENV_COLLIDERS.push({ kind: 'rock', box: offsetBox(lb, boxAnchor.position) });
@@ -988,7 +992,7 @@ export function buildEnvironment() {
     if (placed.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
     if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 2.2)) continue;
     placed.push({ x, z });
-    sp.spawns.push({ x, z, s, halfW });
+    sp.spawns.push({ x, z, s, halfW, y: terrainHeight(x, z) - 0.15 });
   }
 
   for (const sp of SPECIES) {
@@ -996,7 +1000,7 @@ export function buildEnvironment() {
     const mesh = createTreeBillboardMesh(sp.spec, sp.spawns.length);
     scene.add(mesh);
     sp.spawns.forEach((t, i) => {
-      instPos.set(t.x, 0, t.z);
+      instPos.set(t.x, t.y, t.z);
       instQuat.identity();
       instScale.setScalar(t.s);
       instMat.compose(instPos, instQuat, instScale);
@@ -1006,7 +1010,7 @@ export function buildEnvironment() {
       const r = Math.max(0.6, t.halfW * 0.55);
       const lb = { minX: -r, maxX: r, minY: 0, maxY: sp.spec.h * t.s, minZ: -r, maxZ: r };
       const boxAnchor = new THREE.Group();
-      boxAnchor.position.set(t.x, 0, t.z);
+      boxAnchor.position.set(t.x, t.y, t.z);
       addBoxOverlay(boxAnchor, lb, 0x9e7bff, true);
       scene.add(boxAnchor);
       ENV_COLLIDERS.push({ kind: 'tree', box: offsetBox(lb, boxAnchor.position) });
@@ -1028,14 +1032,14 @@ export function buildEnvironment() {
       if (Math.abs(Math.abs(x) - 3.25) < 0.85 && Math.abs(z + 14.4) < 1.2) continue;
       if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 1.0)) continue;
       const kind = kinds[Math.floor(rnd() * kinds.length)];
-      kind.items.push({ x, z, s: 1.5 + rnd() * 1.1 });
+      kind.items.push({ x, z, y: terrainHeight(x, z) - 0.03, s: 1.5 + rnd() * 1.1 });
       placedGrass++;
     }
     for (const kind of kinds) {
       if (!kind.items.length) continue;
       const mesh = createTreeBillboardMesh(kind.spec, kind.items.length, { dir: 'grass', sway: 0.35, castShadow: false, brightness: 1.35 });
       kind.items.forEach((t, i) => {
-        instPos.set(t.x, 0, t.z);
+        instPos.set(t.x, t.y, t.z);
         instQuat.identity();
         instScale.setScalar(t.s);
         instMat.compose(instPos, instQuat, instScale);
