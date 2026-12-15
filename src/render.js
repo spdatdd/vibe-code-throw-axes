@@ -59,8 +59,8 @@ const TRAIL_PALETTES = {
 
 const MAX_AIM_DOTS = 40;
 const MAX_SIM_STEPS = 1200; // ~6.7 giây bay ở FLIGHT_H
-const AIM_PREVIEW_RATIO = 0.80;
-const AIM_PREVIEW_RATIO_HARD = 0.30;
+// Phần quãng đường tới bia (Arcade: bia xa nhất) mà vệt ngắm được vẽ, theo độ khó
+const AIM_PREVIEW_RATIO = { easy: 1.0, medium: 0.9, hard: 0.5 };
 const aimDotPos = new Float32Array(MAX_AIM_DOTS * 4 * 3);
 const aimDotMeta = new Float32Array(MAX_AIM_DOTS * 4 * 3);
 const aimDotCorner = new Float32Array(MAX_AIM_DOTS * 4 * 2);
@@ -159,15 +159,13 @@ function hideAimDots() {
 }
 
 function updateAimDots(a, effMass, cfg) {
-  // Độ khó áp dụng cho mọi chế độ: trung bình ẩn điểm rơi, khó ẩn điểm rơi và chỉ vẽ 30% vệt đầu
+  // Độ khó áp dụng cho mọi chế độ: trung bình ẩn điểm rơi, khó ẩn điểm rơi; vệt dài theo AIM_PREVIEW_RATIO
   const diff = state.difficulty;
   const arcade = state.gameMode === 'arcade';
   const hitZ = arcade ? arcadeAimFarZ() : T.position.z + state.targetFrontZ;
   const distToTarget = Math.max(4, ORIGIN.z - hitZ);
-  // Chấm chỉ vẽ tới 80% quãng đường (Arcade: tới bia xa nhất; Khó: 30%); vẫn mô phỏng tiếp để tìm điểm chạm
-  const stopZ = diff === 'hard'
-    ? ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO_HARD
-    : arcade ? hitZ : ORIGIN.z - distToTarget * AIM_PREVIEW_RATIO;
+  // Chấm vẽ tới 100% / 90% / 50% quãng đường tuỳ độ khó; vẫn mô phỏng tiếp để tìm điểm chạm
+  const stopZ = ORIGIN.z - distToTarget * (AIM_PREVIEW_RATIO[diff] || 1);
   const groundY = 0.05; // giống ngưỡng chạm đất trong stepAxe
   const typeKey = cfg ? cfg.key : 'axe';
   const shape = getAxeShape(typeKey);

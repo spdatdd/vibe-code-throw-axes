@@ -818,10 +818,21 @@ export function buildEnvironment() {
 
   const treeSpawns1 = [];
   const treeSpawns2 = [];
-  for (let i = 0; i < 75; i++) {
-    let x = (rnd() < 0.5 ? -1 : 1) * (6.2 + rnd() * 40);
-    const z = -rnd() * 95 + 5;
-    if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 3.0)) x += x > 0 ? 3.5 : -3.5;
+  // Rừng dày bao quanh: cây dày đặc sát hai bên đường và cả phía sau người chơi, thưa dần ra xa
+  const TREE_COUNT = 440;
+  const placed = [];
+  for (let tries = 0; placed.length < TREE_COUNT && tries < TREE_COUNT * 15; tries++) {
+    const side = rnd() < 0.5 ? -1 : 1;
+    const x = side * (6.2 + Math.pow(rnd(), 1.9) * 52);
+    const z = 38 - rnd() * 158;
+    // Khoảng trống phía sau người chơi rộng hơn đường ném một chút để không che camera
+    if (z > 2 && Math.abs(x) < 7.5) continue;
+    const minGap = Math.abs(x) < 18 ? 2.3 : 3.4;
+    if (placed.some(p => Math.hypot(p.x - x, p.z - z) < minGap)) continue;
+    if (rocks.some(r => Math.hypot(r.x - x, r.z - z) < 2.2)) continue;
+    placed.push({ x, z });
+  }
+  for (const { x, z } of placed) {
     const k = 3.6 + rnd() * 4.2;
     const isTree1 = rnd() < 0.55;
     const rotY = rnd() * Math.PI * 2;

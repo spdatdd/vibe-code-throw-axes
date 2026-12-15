@@ -26,7 +26,7 @@ export const state = {
   gameMode: 'challenge',
   arcade: null, // trạng thái chế độ Arcade (đồng hồ, số bia vỡ, kỷ lục)
   challengeValid: true,
-  // Độ khó (mọi chế độ): easy = vệt ngắm + điểm rơi, medium = ẩn điểm rơi, hard = ẩn điểm rơi + vệt ngắm chỉ còn 30%
+  // Độ khó (mọi chế độ): easy = vệt ngắm 100% + điểm rơi, medium = vệt 90% + ẩn điểm rơi, hard = vệt 50% + ẩn điểm rơi
   difficulty: initialDiff,
   lvl: 1,
   score: 0,
