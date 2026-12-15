@@ -890,6 +890,8 @@ export function buildEnvironment() {
     const map = loader.load('assets/rocks/rock_color.webp');
     const normalMap = loader.load('assets/rocks/rock_normal.webp');
     map.anisotropy = normalMap.anisotropy = 4;
+    // UV của glTF có gốc ở góc trên: không lật ảnh, nếu không sẽ lấy nhầm ô trống (đen) trong atlas
+    map.flipY = normalMap.flipY = false;
     return new THREE.MeshStandardMaterial({
       map, normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.92, metalness: 0,
       color: new THREE.Color(0.98, 1.02, 1.04)

@@ -1,6 +1,6 @@
 import { CAM_Y, GRAPHICS_MODES, TIME_MODES } from './constants.js';
 import { state } from './state.js';
-import { createGrassTexture, createLaneTexture, createStoneTexture, createWoodTexture } from './textures.js';
+import { createStoneTexture, createWoodTexture } from './textures.js';
 import { createFlameMaterial, createSkyDome, makeToonMaterial, botwShaderUniforms } from './shaders.js';
 import { setWeatherQuality, updateWeather, weatherGroup } from './weather.js';
 
@@ -53,22 +53,84 @@ scene.add(sun.target);
 
 export const M = (c, em = 0) => makeToonMaterial({ color: c, emissive: em, flatShading: true });
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(300, 300),
-  makeToonMaterial({ map: createGrassTexture(), rimScale: 0.2 })
-);
+// Mặt đất chân thực: 1 mặt phẳng, trộn đất rừng (Poly Haven "Forest Ground 01") và đường đất nện
+// ("Dirt Floor") theo toạ độ thế giới. Mép đường có nhiễu; mỗi texture lấy ở 2 tỉ lệ trộn theo nhiễu để giấu chỗ lặp.
+const LANE_HALF_W = 2.5;
+const LANE_Z = [-105, 15];
+const groundTex = (file, isColor) => {
+  const t = new THREE.TextureLoader().load(`assets/ground/${file}.webp`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = Math.min(8, R.capabilities.getMaxAnisotropy());
+  return t;
+};
+const groundMat = new THREE.MeshStandardMaterial({
+  map: groundTex('forest_color'),
+  normalMap: groundTex('forest_normal'),
+  normalScale: new THREE.Vector2(1, 1),
+  roughness: 0.96,
+  metalness: 0
+});
+const groundUniforms = {
+  uDirtMap: { value: groundTex('dirt_color') },
+  uDirtNormal: { value: groundTex('dirt_normal') },
+  uLane: { value: new THREE.Vector3(LANE_HALF_W, LANE_Z[0], LANE_Z[1]) }
+};
+groundMat.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, groundUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      varying vec2 vGround;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 gWorld = modelMatrix * vec4(position, 1.0);
+      // (x, -z): cùng chiều với UV của mặt phẳng nên khung tiếp tuyến của normal map vẫn đúng
+      vGround = vec2(gWorld.x, -gWorld.z);`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec2 vGround;
+      uniform sampler2D uDirtMap;
+      uniform sampler2D uDirtNormal;
+      uniform vec3 uLane;
+      float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float gFbm(vec2 p) { return gNoise(p) * 0.6 + gNoise(p * 2.7 + 3.1) * 0.3 + gNoise(p * 7.3 - 1.7) * 0.1; }
+      vec2 gUvA, gUvB;
+      float gMixAB, gLaneM, gTint;`)
+    .replace('#include <map_fragment>', `
+      vec2 gp = vGround;
+      // texture thật phủ 2 m; tỉ lệ thứ 2 lớn hơn & lệch đi để không thấy ô lặp
+      gUvA = gp / 2.0;
+      gUvB = gp / 5.3 + vec2(0.37, 0.71);
+      gMixAB = smoothstep(0.3, 0.7, gFbm(gp * 0.09));
+      // đường ném: mép lượn nhẹ, hai đầu mờ dần
+      float edge = abs(gp.x) + (gFbm(gp * vec2(0.9, 0.35)) - 0.5) * 0.9;
+      float zIn = smoothstep(uLane.y - 4.0, uLane.y + 4.0, -gp.y) * (1.0 - smoothstep(uLane.z - 4.0, uLane.z + 4.0, -gp.y));
+      gLaneM = (1.0 - smoothstep(uLane.x - 0.45, uLane.x + 0.35, edge)) * zIn;
+      vec4 forestC = mix(texture2D(map, gUvA), texture2D(map, gUvB), gMixAB);
+      vec4 dirtC = mix(texture2D(uDirtMap, gUvA * 0.97), texture2D(uDirtMap, gUvB), gMixAB);
+      // đất trên đường tối & ẩm hơn một chút để không quá sáng như ảnh gốc
+      dirtC.rgb = mix(vec3(dot(dirtC.rgb, vec3(0.3, 0.55, 0.15))), dirtC.rgb, 0.7) * vec3(0.7, 0.66, 0.62);
+      // biến thiên lớn: chỗ nhiều rêu, chỗ đất khô
+      gTint = gFbm(gp * 0.035 + 11.0);
+      forestC.rgb *= mix(vec3(0.74, 0.88, 0.62), vec3(0.98, 0.98, 0.84), gTint);
+      diffuseColor *= mix(forestC, dirtC, gLaneM);`)
+    .replace('#include <normal_fragment_maps>', `
+      vec3 nF = mix(texture2D(normalMap, gUvA).xyz, texture2D(normalMap, gUvB).xyz, gMixAB);
+      vec3 nD = mix(texture2D(uDirtNormal, gUvA * 0.97).xyz, texture2D(uDirtNormal, gUvB).xyz, gMixAB);
+      vec3 mapN = mix(nF, nD, gLaneM) * 2.0 - 1.0;
+      mapN.xy *= normalScale;
+      normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);`);
+};
+groundMat.customProgramCacheKey = () => 'real_ground';
+
+const GROUND_SIZE = 300;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), groundMat);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
-
-const lane = new THREE.Mesh(
-  new THREE.PlaneGeometry(5, 120),
-  makeToonMaterial({ map: createLaneTexture(), rimScale: 0.3 })
-);
-lane.rotation.x = -Math.PI / 2;
-lane.position.set(0, 0.01, -45);
-lane.receiveShadow = true;
-scene.add(lane);
 
 const sunBall = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 16), new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false }));
 scene.add(sunBall);
